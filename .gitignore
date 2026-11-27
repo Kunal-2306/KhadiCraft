@@ -1,0 +1,47 @@
+# ── Frontend ───────────────────────────────────────────────
+frontend/node_modules
+frontend/dist
+frontend/build
+frontend/.env
+frontend/.env.*
+frontend/.env.local
+# Allow the example template
+!frontend/.env.example
+
+# ── Laravel backend ────────────────────────────────────────
+backend/vendor
+backend/node_modules
+backend/.env
+backend/.env.*
+!backend/.env.example
+
+# ── Django backend ─────────────────────────────────────────
+django_backend/.env
+django_backend/.env.*
+django_backend/venv/
+django_backend/__pycache__/
+django_backend/**/__pycache__/
+django_backend/**/*.pyc
+django_backend/**/*.pyo
+django_backend/staticfiles/
+django_backend/khadicraft_db.sqlite3
+django_backend/media/
+# Allow the example template
+!django_backend/.env.example
+
+# ── General ────────────────────────────────────────────────
+.DS_Store
+*.DS_Store
+Thumbs.db
+*.log
+*.sqlite3
+*.pyc
+*.pyo
+__pycache__/
+
+# ── Docker ─────────────────────────────────────────────────
+.env
+.env.*
+.env.docker
+# Allow example templates anywhere
+!*.env.example
