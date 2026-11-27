@@ -2,7 +2,7 @@
 import axios from 'axios';
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:8000/api',
+  baseURL: import.meta.env.VITE_API_URL || '/api',
   headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
 });
 
@@ -16,31 +16,48 @@ api.interceptors.request.use((config) => {
 // ── Handle 401 ──────────────────────────────────────────────
 api.interceptors.response.use(
   (res) => {
-    // The Django backend returns { success, products/orders/user/... }
-    // The frontend pages were written expecting Laravel's { data: { data: [...] } }
-    // This interceptor shims the Django response into the shape the pages expect
-    // so res.data.data always points to the main payload.
+    // Django returns: { success, <key>: [...], meta: { total, per_page, current_page, last_page } }
+    // Frontend pages expect: res.data.data.data = array, res.data.meta = pagination object.
     if (res.data && res.data.success !== undefined) {
       const d = res.data;
-      // Pick the main payload key (everything except meta fields)
       const skip = new Set(['success', 'message', 'meta', 'errors']);
       const keys = Object.keys(d).filter(k => !skip.has(k));
 
       if (keys.length === 1) {
-        // Single payload key — wrap as { data: { data: payload, ...meta } }
         const payload = d[keys[0]];
-        res.data = {
-          ...d,
-          data: {
+
+        if (Array.isArray(payload)) {
+          // Django flat list response: { success, products: [...], meta: {...} }
+          res.data = {
+            ...d,
+            data: { data: payload },
+            meta: d.meta || {},
+          };
+        } else if (payload && typeof payload === 'object' && Array.isArray(payload.data)) {
+          // Already a paginated envelope: { data: [...], total, ... }
+          res.data = {
+            ...d,
             data: payload,
-            ...(d.meta || {}),
-          },
-        };
+            meta: d.meta || {
+              total:        payload.total,
+              current_page: payload.current_page,
+              last_page:    payload.last_page,
+              per_page:     payload.per_page,
+            },
+          };
+        } else {
+          // Single object (e.g. user, order detail)
+          res.data = {
+            ...d,
+            data: { data: payload },
+            meta: d.meta || {},
+          };
+        }
       } else if (keys.length > 1) {
-        // Multiple keys — expose the whole response as data.data too
+        // Multiple payload keys — merge them all under data.data
         const payload = {};
         keys.forEach(k => { payload[k] = d[k]; });
-        res.data = { ...d, data: { data: payload, ...(d.meta || {}) } };
+        res.data = { ...d, data: { data: payload }, meta: d.meta || {} };
       }
     }
     return res;

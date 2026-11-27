@@ -170,7 +170,7 @@ USE_TZ = True
 # ── Static & Media ─────────────────────────────────────────────
 STATIC_URL = os.getenv('STATIC_URL', '/static/')
 STATIC_ROOT = BASE_DIR / 'staticfiles'
-STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+STATICFILES_STORAGE = 'whitenoise.storage.CompressedStaticFilesStorage'
 
 # Use S3 for media in production (when AWS vars are set by Antideploy)
 if os.getenv('AWS_ACCESS_KEY_ID') and os.getenv('AWS_ENDPOINT_URL_S3'):

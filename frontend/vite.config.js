@@ -8,12 +8,12 @@ export default defineConfig({
   server: {
     port: 3000,
     proxy: {
-      // In local dev, proxy all /api requests to the Django backend
       '/api': {
         target: 'http://localhost:8000',
         changeOrigin: true,
+        // Django routes have no trailing slash — strip it before forwarding
+        rewrite: (path) => path.replace(/\/$/, ''),
       },
-      // Proxy /media to Django for uploaded images in dev
       '/media': {
         target: 'http://localhost:8000',
         changeOrigin: true,

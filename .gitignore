@@ -3,17 +3,11 @@ frontend/node_modules
 frontend/dist
 frontend/build
 frontend/.env
-frontend/.env.*
 frontend/.env.local
-# Allow the example template
+frontend/.env.*.local
+# Allow example and production env (no secrets in these files)
 !frontend/.env.example
-
-# ── Laravel backend ────────────────────────────────────────
-backend/vendor
-backend/node_modules
-backend/.env
-backend/.env.*
-!backend/.env.example
+!frontend/.env.production
 
 # ── Django backend ─────────────────────────────────────────
 django_backend/.env
