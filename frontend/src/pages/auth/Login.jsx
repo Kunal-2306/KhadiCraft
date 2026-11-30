@@ -51,7 +51,7 @@ export default function Login() {
 
     setGoogleLoading(true);
 
-    // Use Google Identity Services token client (modern, non-deprecated flow)
+    // Google Identity Services token client (modern, non-deprecated flow)
     const client = window.google.accounts.oauth2.initTokenClient({
       client_id: GOOGLE_CLIENT_ID,
       scope: 'openid email profile',
@@ -73,13 +73,15 @@ export default function Login() {
           setGoogleLoading(false);
         }
       },
-      error_callback: () => {
-        setGoogleLoading(false);
-        toast.error('Google sign-in was cancelled.');
-      },
     });
 
-    client.requestAccessToken({ prompt: 'select_account' });
+    // prompt: 'select_account' always shows account chooser
+    try {
+      client.requestAccessToken({ prompt: 'select_account' });
+    } catch {
+      setGoogleLoading(false);
+      toast.error('Google sign-in failed to start.');
+    }
   };
 
   return (

@@ -88,11 +88,40 @@ export default function Home() {
     document.body.style.overflow = newState ? 'hidden' : '';
   };
 
+  // Real product data using bundled images — shows even when backend is offline
   const fallbackProducts = [
-    { id: 'fb1', name: 'Handloom Kurta Set', fabric: 'Pure Cotton Khadi', price: '1,299', oldPrice: '1,799', icon: '🥻', badge: 'New', colors: ['#F5F0E8', '#1B4332', '#4A2C0A', '#2C1654'] },
-    { id: 'fb2', name: 'Khadi Blazer', fabric: 'Linen Blend Khadi', price: '3,499', oldPrice: '4,999', icon: '🧥', badge: 'Sale', colors: ['#2C2C2A', '#1B4332', '#8B7355'] },
-    { id: 'fb3', name: 'Silk Khadi Dupatta', fabric: 'Silk-Cotton Blend', price: '899', oldPrice: '1,299', icon: '🧣', badge: 'Trending', colors: ['#C4622D', '#B8860B', '#2C1654', '#1B4332'] },
-    { id: 'fb4', name: 'Raw Khadi Thaan', fabric: 'Per Meter · Handspun', price: '280/m', oldPrice: null, icon: '🌿', badge: null, colors: ['#F5F0E8', '#E8DCC8', '#C8B89A'] },
+    {
+      id: 'fb2', slug: 'fb2',
+      name: 'Handloom Kurta Set', fabric: 'Pure Cotton Khadi',
+      price: '1,299', oldPrice: '1,799', badge: 'New',
+      thumbnail: 'products/product_2_v2.jpg',
+      thumbnail_url: null,
+      colors: ['#F5F0E8', '#1B4332', '#4A2C0A', '#2C1654'],
+    },
+    {
+      id: 'fb3', slug: 'fb3',
+      name: 'Khadi Blazer', fabric: 'Linen Blend Khadi',
+      price: '3,499', oldPrice: '4,999', badge: 'Sale',
+      thumbnail: 'products/product_3_v2.jpg',
+      thumbnail_url: null,
+      colors: ['#2C2C2A', '#1B4332', '#8B7355'],
+    },
+    {
+      id: 'fb4', slug: 'fb4',
+      name: 'Silk Khadi Dupatta', fabric: 'Silk-Cotton Blend',
+      price: '899', oldPrice: '1,299', badge: 'Trending',
+      thumbnail: 'products/product_4_v2.jpg',
+      thumbnail_url: null,
+      colors: ['#C4622D', '#B8860B', '#2C1654', '#1B4332'],
+    },
+    {
+      id: 'fb5', slug: 'fb5',
+      name: 'Raw Khadi Thaan', fabric: 'Per Meter · Handspun',
+      price: '280', oldPrice: null, badge: null,
+      thumbnail: 'products/product_5_v2.jpg',
+      thumbnail_url: null,
+      colors: ['#F5F0E8', '#E8DCC8', '#C8B89A'],
+    },
   ];
 
   return (
@@ -584,11 +613,13 @@ export default function Home() {
                   </Link>
                 ))
               : fallbackProducts.map((p) => (
-                  <Link to={`/product/${p.id}`} key={p.id} className="product-card product-card-anim">
+                  <Link to={`/product/${p.slug}`} key={p.id} className="product-card product-card-anim">
                     <div className="product-img-wrap">
-                      <div className="product-img-placeholder" style={p.icon === '🌿' ? { background: 'linear-gradient(135deg,#EAF3DE,#C0DD97)' } : {}}>
-                        {p.icon}
-                      </div>
+                      <img
+                        src={getImageUrl(p.thumbnail_url, p.thumbnail) || ''}
+                        alt={p.name}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
                       {p.badge && <span className={`product-badge ${p.badge.toLowerCase() === 'new' ? 'new' : ''}`}>{p.badge}</span>}
                       <button className="product-wishlist" onClick={(e) => e.preventDefault()}>♡</button>
                       <button className="product-quick-add" onClick={(e) => e.preventDefault()}>+ Add to Cart</button>

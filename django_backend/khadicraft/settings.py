@@ -83,7 +83,7 @@ TEMPLATES = [
 WSGI_APPLICATION = 'khadicraft.wsgi.application'
 
 # ── Database ──────────────────────────────────────────────────
-DATABASE_URL = os.getenv('DATABASE_URL')
+DATABASE_URL = os.getenv('DATABASE_URL', '').strip()
 if DATABASE_URL:
     DATABASES = {
         'default': dj_database_url.config(default=DATABASE_URL, conn_max_age=600, ssl_require=True)
@@ -120,7 +120,7 @@ AUTH_PASSWORD_VALIDATORS = [
 # In production (DATABASE_URL set) use the database cache so it is shared
 # across all Gunicorn workers. LocMemCache is per-process only and breaks
 # OTP rate-limiting with multiple workers.
-if os.getenv('DATABASE_URL'):
+if os.getenv('DATABASE_URL', '').strip():
     CACHES = {
         'default': {
             'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
