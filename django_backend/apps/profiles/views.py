@@ -35,17 +35,19 @@ class AvatarUploadView(APIView):
         if not file:
             return error_response('No file provided.', status=422)
 
-        import os
+        from django.core.files.storage import default_storage
         if request.user.avatar:
-            old_path = os.path.join(settings.MEDIA_ROOT, request.user.avatar)
-            if os.path.exists(old_path):
-                os.remove(old_path)
+            try:
+                default_storage.delete(request.user.avatar)
+            except Exception:
+                pass  # S3 or missing file — non-fatal
 
         rel_path = upload_file(file, 'avatars')
         request.user.avatar = rel_path
         request.user.save(update_fields=['avatar'])
+        avatar_url = default_storage.url(rel_path)
         return success_response(
-            {'avatar_url': request.build_absolute_uri(settings.MEDIA_URL + rel_path)},
+            {'avatar_url': avatar_url},
             'Avatar updated.'
         )
 

@@ -3,8 +3,10 @@ services:
     name: khadicraft-backend
     runtime: python
     rootDir: .
+    # collectstatic runs here at build time (not at startup)
     buildCommand: pip install -r requirements.txt && python manage.py collectstatic --no-input
-    startCommand: python manage.py migrate --no-input && gunicorn khadicraft.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+    # migrate + createcachetable run at startup; gunicorn serves
+    startCommand: python manage.py migrate --no-input && python manage.py createcachetable --no-input && gunicorn khadicraft.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120
     envVars:
       - key: DEBUG
         value: "False"
@@ -17,13 +19,17 @@ services:
       # Render injects RENDER_EXTERNAL_HOSTNAME — settings.py adds it to ALLOWED_HOSTS automatically
       - key: ALLOWED_HOSTS
         value: ".onrender.com,localhost"
-      # ── IMPORTANT: update this to your Vercel frontend URL after first deploy ──
+      # ── REQUIRED: set this to your actual Vercel frontend URL ──────────────
+      # Example: "https://khadi-craft-seven.vercel.app,http://localhost:3000"
       - key: CORS_ALLOWED_ORIGINS
-        value: "https://your-frontend.vercel.app,http://localhost:3000"
-      # ── Email via Brevo ──
+        value: "https://khadi-craft-seven.vercel.app,http://localhost:3000"
+      # ── REQUIRED: set this to your actual frontend URL ─────────────────────
+      - key: CUSTOMER_RETURN_URL
+        value: "https://khadi-craft-seven.vercel.app"
+      # ── Email via Brevo (set secrets in Render dashboard → Environment) ────
       - key: EMAIL_BACKEND
         value: "django.core.mail.backends.smtp.EmailBackend"
-      # Set the following in Render dashboard → Environment (not here — these are secrets):
+      # Set the following in Render dashboard → Environment (these are secrets):
       # BREVO_API_KEY          = xkeysib-xxxx
       # BREVO_SENDER_EMAIL     = your@email.com
       # BREVO_SENDER_NAME      = KhadiCraft by Goldy
@@ -33,12 +39,20 @@ services:
       # RAZORPAY_KEY           = rzp_live_xxxx
       # RAZORPAY_SECRET        = your-razorpay-secret
       # ANTHROPIC_API_KEY      = sk-ant-xxxx
-      # YOUPI_API_URL          = https://your-youpi-instance.com (if using YouPI)
+      # ── S3 / Media storage (set in Render dashboard → Environment) ──────────
+      # Without these, uploaded files (product images, avatars) are lost on redeploy.
+      # Use Cloudflare R2 (free) or AWS S3.
+      # AWS_ACCESS_KEY_ID      = your-access-key
+      # AWS_SECRET_ACCESS_KEY  = your-secret-key
+      # AWS_ENDPOINT_URL_S3    = https://xxxx.r2.cloudflarestorage.com  (or https://s3.amazonaws.com)
+      # AWS_REGION             = auto  (R2) or ap-south-1 (AWS India)
+      # BUCKET_NAME            = khadicraft-media
+      # ── YouPI UPI gateway (optional — only if using YouPI) ─────────────────
+      # YOUPI_API_URL          = https://your-youpi-instance.com
       # YOUPI_CHECKOUT_URL     = https://your-youpi-checkout.com
       # YOUPI_MERCHANT_ID      = your-merchant-id
       # YOUPI_MERCHANT_API_KEY = your-merchant-api-key
       # YOUPI_WEBHOOK_SECRET   = your-webhook-secret
-      # CUSTOMER_RETURN_URL    = https://your-frontend.vercel.app
 
 databases:
   - name: khadicraft-db

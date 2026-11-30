@@ -9,7 +9,7 @@ load_dotenv()
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-change-me-in-production')
-DEBUG = os.getenv('DEBUG', 'True') == 'True'
+DEBUG = os.getenv('DEBUG', 'False') == 'True'
 
 _allowed = os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
 # Render.com injects RENDER_EXTERNAL_HOSTNAME automatically
@@ -53,7 +53,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
-    'whitenoise.middleware.WhiteNoiseMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',  # must be right after SecurityMiddleware
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -117,12 +117,23 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 # ── Cache (used for OTP rate limiting and resend cooldown) ─────
-CACHES = {
-    'default': {
-        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
-        'LOCATION': 'khadicraft-otp-cache',
+# In production (DATABASE_URL set) use the database cache so it is shared
+# across all Gunicorn workers. LocMemCache is per-process only and breaks
+# OTP rate-limiting with multiple workers.
+if os.getenv('DATABASE_URL'):
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+            'LOCATION': 'khadicraft_cache_table',
+        }
     }
-}
+else:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'khadicraft-otp-cache',
+        }
+    }
 
 # ── Custom User Model ──────────────────────────────────────────
 AUTH_USER_MODEL = 'authentication.User'

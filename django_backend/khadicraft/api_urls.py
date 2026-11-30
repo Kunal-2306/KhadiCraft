@@ -1,4 +1,5 @@
 from django.urls import path, include
+from django.conf import settings
 
 urlpatterns = [
     # Auth
@@ -29,7 +30,10 @@ urlpatterns = [
 
     # Tailor
     path('tailor/', include('apps.tailor.urls')),
-
-    # Brevo email test (admin-only, DEBUG mode only)
-    path('debug/', include('apps.debug_tools.urls')),
 ]
+
+# Debug-only routes — never exposed in production
+if settings.DEBUG:
+    urlpatterns += [
+        path('debug/', include('apps.debug_tools.urls')),
+    ]

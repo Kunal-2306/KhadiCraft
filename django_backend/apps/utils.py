@@ -209,13 +209,18 @@ def error_response(message='An error occurred.', errors=None, status=400):
 
 
 def upload_file(file_obj, folder: str) -> str:
-    """Save an uploaded file and return its relative path."""
+    """
+    Save an uploaded file using Django's storage backend and return its relative path.
+    Works with both local filesystem (dev) and S3 (production).
+    """
+    from django.core.files.storage import default_storage
+    from django.core.files.base import ContentFile
+
     ext = os.path.splitext(file_obj.name)[1].lower()
     filename = f"{uuid.uuid4().hex}{ext}"
-    rel_path = os.path.join(folder, filename)
-    full_path = os.path.join(settings.MEDIA_ROOT, rel_path)
-    os.makedirs(os.path.dirname(full_path), exist_ok=True)
-    with open(full_path, 'wb+') as dest:
-        for chunk in file_obj.chunks():
-            dest.write(chunk)
-    return rel_path
+    rel_path = f"{folder}/{filename}"
+
+    # Read all content into memory (InMemoryUploadedFile already supports this)
+    content = b''.join(file_obj.chunks())
+    saved_path = default_storage.save(rel_path, ContentFile(content))
+    return saved_path

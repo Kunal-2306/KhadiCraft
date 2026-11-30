@@ -192,11 +192,11 @@ class AdminProductImagesView(APIView):
             img = ProductImage.objects.get(id=img_id, product_id=pk)
         except ProductImage.DoesNotExist:
             return error_response('Image not found.', status=404)
-        import os
-        from django.conf import settings as s
-        full = os.path.join(s.MEDIA_ROOT, img.image_path)
-        if os.path.exists(full):
-            os.remove(full)
+        from django.core.files.storage import default_storage
+        try:
+            default_storage.delete(img.image_path)
+        except Exception:
+            pass  # Non-fatal — file may not exist on storage
         img.delete()
         return success_response(message='Image deleted.')
 
