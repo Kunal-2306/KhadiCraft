@@ -94,8 +94,6 @@ export default function Checkout() {
     if (!items.length) { toast.error('Your cart is empty'); return; }
     if (payment === 'youpi') {
       await handleYoupiFlow();
-    } else if (['upi', 'online', 'razorpay'].includes(payment)) {
-      await handleRazorpayFlow();
     } else {
       await placeCodOrder();
     }
@@ -406,8 +404,6 @@ export default function Checkout() {
                 {[
                   { key:'cod',    label:'Cash on Delivery',       desc:'Pay when your order arrives',                           icon:'💵', badge:null,       badgeColor:null },
                   { key:'youpi',  label:'UPI — Direct (No fees)', desc:'Scan QR with any UPI app · No transaction charges',      icon:'🏦', badge:'0% FEE',   badgeColor:'#f59e0b' },
-                  { key:'upi',    label:'UPI via Razorpay',       desc:'PhonePe, GPay, Paytm, BHIM · Instant',                  icon:'📱', badge:'POPULAR',  badgeColor:'#059669' },
-                  { key:'online', label:'Card / Net Banking',     desc:'Debit, Credit card, Net Banking via Razorpay',          icon:'💳', badge:'SECURE',   badgeColor:'#2563eb' },
                 ].map(opt => (
                   <label key={opt.key} style={{ display:'flex', gap:'14px', padding:'16px', border:`2px solid ${payment===opt.key?'#1B4332':'#e5e7eb'}`, borderRadius:'8px', cursor:'pointer', background:payment===opt.key?'#f0fdf4':'#fff', transition:'all .2s', alignItems:'center' }}>
                     <input type="radio" name="payment" value={opt.key} checked={payment===opt.key} onChange={() => setPayment(opt.key)} style={{ accentColor:'#1B4332' }}/>
@@ -416,7 +412,7 @@ export default function Checkout() {
                       <div style={{ fontWeight:500, fontSize:'0.88rem', display:'flex', alignItems:'center', gap:'8px' }}>
                         {opt.label}
                         {opt.badge && (
-                          <span style={{ fontSize:'0.6rem', background: opt.badgeColor === '#f59e0b' ? '#fef3c7' : opt.badgeColor === '#059669' ? '#dcfce7' : '#dbeafe', color: opt.badgeColor, padding:'2px 6px', borderRadius:'4px', fontWeight:700, letterSpacing:'0.5px' }}>
+                          <span style={{ fontSize:'0.6rem', background: opt.badgeColor === '#f59e0b' ? '#fef3c7' : '#dcfce7', color: opt.badgeColor, padding:'2px 6px', borderRadius:'4px', fontWeight:700, letterSpacing:'0.5px' }}>
                             {opt.badge}
                           </span>
                         )}
@@ -425,9 +421,6 @@ export default function Checkout() {
                     </div>
                     {opt.key === 'youpi' && (
                       <div style={{ fontSize:'0.65rem', color:'#b45309' }}>🏦 KhadiCraft Pay</div>
-                    )}
-                    {['upi','online'].includes(opt.key) && (
-                      <div style={{ fontSize:'0.65rem', color:'#059669' }}>🔒 Razorpay</div>
                     )}
                   </label>
                 ))}
@@ -438,11 +431,6 @@ export default function Checkout() {
                   <strong>🏦 Direct UPI — No gateway fees.</strong> You'll scan a QR code and enter your UPI transaction ID.
                   An admin verifies your payment against the actual bank account before your order is confirmed.
                   Your order will show as <em>"Pending Verification"</em> until then (usually within a few hours).
-                </div>
-              )}
-              {['upi','online'].includes(payment) && (
-                <div style={{ background:'#f0fdf4', border:'1px solid #bbf7d0', borderRadius:'8px', padding:'12px 14px', fontSize:'0.8rem', color:'#166534', marginBottom:'16px' }}>
-                  🔒 <strong>Secured by Razorpay.</strong> Your payment is encrypted and processed safely.
                 </div>
               )}
 
@@ -467,8 +455,6 @@ export default function Checkout() {
                 <div style={{ fontSize:'0.8rem', color:'#374151', marginTop:'4px' }}>
                   Payment: <strong>
                     {payment === 'youpi'  ? 'UPI Direct — KhadiCraft Pay (No fees)' :
-                     payment === 'upi'    ? 'UPI / QR (Razorpay)' :
-                     payment === 'online' ? 'Card / Net Banking (Razorpay)' :
                                            'Cash on Delivery'}
                   </strong>
                 </div>
@@ -504,18 +490,12 @@ export default function Checkout() {
                   style={{ flex:1, padding:'13px', background:placing?'#4a7c63':'#1B4332', color:'#fff', border:'none', borderRadius:'6px', fontSize:'0.9rem', cursor:placing?'not-allowed':'pointer', fontWeight:600, transition:'all .2s' }}>
                   {placing ? '⏳ Processing...' :
                    payment === 'youpi'  ? `🏦 Pay ₹${grandTotal.toLocaleString()} via UPI (Direct)` :
-                   ['upi','online'].includes(payment) ? `💳 Pay ₹${grandTotal.toLocaleString()} via Razorpay` :
                    `✅ Place Order · ₹${grandTotal.toLocaleString()}`}
                 </button>
               </div>
               {payment === 'youpi' && !placing && (
                 <p style={{ textAlign:'center', fontSize:'0.72rem', color:'#9ca3af', marginTop:'10px' }}>
                   🏦 You'll scan a UPI QR — no gateway fees charged
-                </p>
-              )}
-              {['upi','online'].includes(payment) && !placing && (
-                <p style={{ textAlign:'center', fontSize:'0.72rem', color:'#9ca3af', marginTop:'10px' }}>
-                  🔒 You'll be redirected to Razorpay's secure payment page
                 </p>
               )}
             </div>
