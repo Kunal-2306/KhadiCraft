@@ -45,7 +45,6 @@ export default function Checkout() {
   const [youpiQrUrl,   setYoupiQrUrl]   = useState('');
   const [otpCooldown,  setOtpCooldown]  = useState(0);
   const [youpiLoading, setYoupiLoading] = useState(false);
-
   const navigate = useNavigate();
 
   const loadAddresses = () => {
@@ -206,7 +205,7 @@ export default function Checkout() {
     try {
       const res = await orderAPI.place({
         items: items.map(i => ({ product_id: i.product.id, variant_id: i.variant?.id || null, quantity: i.quantity })),
-        payment_method: 'youpi_upi',
+        payment_method: 'upi_direct',
         shipping_address_id: selAddr,
       });
       order = res.data.data?.data ?? res.data.data;
@@ -217,14 +216,14 @@ export default function Checkout() {
       setPlacing(false); return;
     }
 
-    // 2. Create YouPI session (server-to-server — API key never reaches browser)
+    // 2. Create UPI session — returns upi_id, upi_uri, qr_svg (no YOUPI server needed)
     let session;
     try {
       const sessRes = await youpiAPI.createSession({ order_id: order.id });
       const sd = sessRes.data.data?.data ?? sessRes.data.data ?? sessRes.data;
-      session = { checkout_url: sd?.checkout_url, session_id: sd?.session_id, order_number: order.order_number };
+      session = sd;
     } catch (err) {
-      const msg = err.response?.data?.message || 'UPI gateway error. Please try Cash on Delivery.';
+      const msg = err.response?.data?.message || 'UPI is not configured yet. Please use Cash on Delivery.';
       toast.error(msg);
       setPlacing(false); return;
     }
@@ -264,15 +263,7 @@ export default function Checkout() {
     setYoupiLoading(true);
     try {
       await youpiAPI.verifyCheckoutOtp({ otp: youpiOtp });
-      // Load QR SVG from backend proxy
-      if (youpiSession?.session_id) {
-        try {
-          const qrRes = await youpiAPI.getQr(youpiSession.session_id);
-          const blob = new Blob([qrRes.data], { type: 'image/svg+xml' });
-          const url = URL.createObjectURL(blob);
-          setYoupiQrUrl(url);
-        } catch { /* non-fatal — QR may not be ready yet */ }
-      }
+      // QR SVG is already in youpiSession from createSession — no extra fetch needed
       setYoupiOtp('');
       setYoupiModal('qr');
     } catch (err) {
@@ -288,10 +279,9 @@ export default function Checkout() {
     try {
       await youpiAPI.submitUtr({ order_number: youpiOrder.order_number, utr: youpiUtr.trim() });
       clearCart();
-      if (youpiQrUrl) URL.revokeObjectURL(youpiQrUrl);
       setYoupiModal(null);
       toast.success("Payment submitted! We'll confirm once verified.", { duration: 5000 });
-      navigate(`/order-pending/${youpiOrder.order_number}${youpiSession?.session_id ? `?sid=${youpiSession.session_id}` : ''}`);
+      navigate(`/order-pending/${youpiOrder.order_number}`);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to submit UTR.');
     } finally {
@@ -306,7 +296,7 @@ export default function Checkout() {
     setYoupiUtr('');
     setYoupiQrUrl('');
     if (youpiOrder) {
-      navigate(`/order-pending/${youpiOrder.order_number}${youpiSession?.session_id ? `?sid=${youpiSession.session_id}` : ''}`);
+      navigate(`/order-pending/${youpiOrder.order_number}`);
     }
   };
 
@@ -399,40 +389,16 @@ export default function Checkout() {
           {/* STEP 2 — Payment */}
           {step === 2 && (
             <div style={{ background:'#fff', borderRadius:'10px', padding:'24px', border:'1px solid #f0ece4' }}>
-              <h3 style={{ fontFamily:'Georgia,serif', fontSize:'1.1rem', marginBottom:'20px' }}>Select Payment Method</h3>
-              <div style={{ display:'grid', gap:'12px', marginBottom:'24px' }}>
-                {[
-                  { key:'cod',    label:'Cash on Delivery',       desc:'Pay when your order arrives',                           icon:'💵', badge:null,       badgeColor:null },
-                  { key:'youpi',  label:'UPI — Direct (No fees)', desc:'Scan QR with any UPI app · No transaction charges',      icon:'🏦', badge:'0% FEE',   badgeColor:'#f59e0b' },
-                ].map(opt => (
-                  <label key={opt.key} style={{ display:'flex', gap:'14px', padding:'16px', border:`2px solid ${payment===opt.key?'#1B4332':'#e5e7eb'}`, borderRadius:'8px', cursor:'pointer', background:payment===opt.key?'#f0fdf4':'#fff', transition:'all .2s', alignItems:'center' }}>
-                    <input type="radio" name="payment" value={opt.key} checked={payment===opt.key} onChange={() => setPayment(opt.key)} style={{ accentColor:'#1B4332' }}/>
-                    <span style={{ fontSize:'1.5rem' }}>{opt.icon}</span>
-                    <div style={{ flex:1 }}>
-                      <div style={{ fontWeight:500, fontSize:'0.88rem', display:'flex', alignItems:'center', gap:'8px' }}>
-                        {opt.label}
-                        {opt.badge && (
-                          <span style={{ fontSize:'0.6rem', background: opt.badgeColor === '#f59e0b' ? '#fef3c7' : '#dcfce7', color: opt.badgeColor, padding:'2px 6px', borderRadius:'4px', fontWeight:700, letterSpacing:'0.5px' }}>
-                            {opt.badge}
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ fontSize:'0.75rem', color:'#6b7280', marginTop:'2px' }}>{opt.desc}</div>
-                    </div>
-                    {opt.key === 'youpi' && (
-                      <div style={{ fontSize:'0.65rem', color:'#b45309' }}>🏦 KhadiCraft Pay</div>
-                    )}
-                  </label>
-                ))}
-              </div>
+              <h3 style={{ fontFamily:'Georgia,serif', fontSize:'1.1rem', marginBottom:'20px' }}>Payment Method</h3>
 
-              {payment === 'youpi' && (
-                <div style={{ background:'#fffbeb', border:'1px solid #fde68a', borderRadius:'8px', padding:'12px 14px', fontSize:'0.8rem', color:'#92400e', marginBottom:'16px' }}>
-                  <strong>🏦 Direct UPI — No gateway fees.</strong> You'll scan a QR code and enter your UPI transaction ID.
-                  An admin verifies your payment against the actual bank account before your order is confirmed.
-                  Your order will show as <em>"Pending Verification"</em> until then (usually within a few hours).
+              <div style={{ display:'flex', gap:'14px', padding:'18px', border:'2px solid #1B4332', borderRadius:'8px', background:'#f0fdf4', alignItems:'center', marginBottom:'24px' }}>
+                <span style={{ fontSize:'1.5rem' }}>💵</span>
+                <div>
+                  <div style={{ fontWeight:600, fontSize:'0.9rem', color:'#1B4332' }}>Cash on Delivery</div>
+                  <div style={{ fontSize:'0.78rem', color:'#6b7280', marginTop:'2px' }}>Pay when your order arrives at your doorstep</div>
                 </div>
-              )}
+                <span style={{ marginLeft:'auto', fontSize:'0.72rem', background:'#dcfce7', color:'#166534', padding:'3px 10px', borderRadius:'20px', fontWeight:700 }}>SELECTED</span>
+              </div>
 
               <div style={{ display:'flex', gap:'10px' }}>
                 <button onClick={() => setStep(1)} style={{ padding:'12px 20px', border:'1px solid #e5e7eb', background:'#fff', borderRadius:'6px', cursor:'pointer', fontSize:'0.85rem' }}>← Back</button>
@@ -453,10 +419,7 @@ export default function Checkout() {
                 <div style={{ fontSize:'0.88rem', fontWeight:600 }}>{selAddress?.full_name} · {selAddress?.phone}</div>
                 <div style={{ fontSize:'0.8rem', color:'#6b7280' }}>{selAddress?.address_line1}, {selAddress?.city}, {selAddress?.state} — {selAddress?.pincode}</div>
                 <div style={{ fontSize:'0.8rem', color:'#374151', marginTop:'4px' }}>
-                  Payment: <strong>
-                    {payment === 'youpi'  ? 'UPI Direct — KhadiCraft Pay (No fees)' :
-                                           'Cash on Delivery'}
-                  </strong>
+                  Payment: <strong>Cash on Delivery</strong>
                 </div>
               </div>
 
@@ -478,26 +441,13 @@ export default function Checkout() {
                 ))}
               </div>
 
-              {payment === 'youpi' && (
-                <div style={{ background:'#fffbeb', border:'1px solid #fde68a', borderRadius:'8px', padding:'10px 14px', fontSize:'0.78rem', color:'#92400e', marginBottom:'14px' }}>
-                  ℹ️ Your order will be held as <strong>"Pending Verification"</strong> until your UPI payment is confirmed by our team.
-                </div>
-              )}
-
               <div style={{ display:'flex', gap:'10px' }}>
                 <button onClick={() => setStep(2)} style={{ padding:'12px 20px', border:'1px solid #e5e7eb', background:'#fff', borderRadius:'6px', cursor:'pointer', fontSize:'0.85rem' }}>← Back</button>
                 <button onClick={handlePlaceOrder} disabled={placing}
                   style={{ flex:1, padding:'13px', background:placing?'#4a7c63':'#1B4332', color:'#fff', border:'none', borderRadius:'6px', fontSize:'0.9rem', cursor:placing?'not-allowed':'pointer', fontWeight:600, transition:'all .2s' }}>
-                  {placing ? '⏳ Processing...' :
-                   payment === 'youpi'  ? `🏦 Pay ₹${grandTotal.toLocaleString()} via UPI (Direct)` :
-                   `✅ Place Order · ₹${grandTotal.toLocaleString()}`}
+                  {placing ? '⏳ Processing...' : `✅ Place Order · ₹${grandTotal.toLocaleString()}`}
                 </button>
               </div>
-              {payment === 'youpi' && !placing && (
-                <p style={{ textAlign:'center', fontSize:'0.72rem', color:'#9ca3af', marginTop:'10px' }}>
-                  🏦 You'll scan a UPI QR — no gateway fees charged
-                </p>
-              )}
             </div>
           )}
         </div>
@@ -520,11 +470,6 @@ export default function Checkout() {
             </div>
           </div>
           {shipping === 0 && <div style={{ marginTop:'10px', fontSize:'0.72rem', color:'#059669', textAlign:'center' }}>🎉 You qualify for FREE shipping!</div>}
-          {payment === 'youpi' && (
-            <div style={{ marginTop:'10px', fontSize:'0.72rem', color:'#b45309', textAlign:'center', background:'#fffbeb', padding:'6px 8px', borderRadius:'6px' }}>
-              🏦 No gateway fee with UPI Direct
-            </div>
-          )}
         </div>
       </div>
 
@@ -590,21 +535,47 @@ export default function Checkout() {
                   Order <strong>#{youpiOrder?.order_number}</strong> · <strong style={{ color:'#1B4332' }}>₹{grandTotal.toLocaleString()}</strong>
                 </p>
 
-                <div style={{ display:'flex', justifyContent:'center', marginBottom:'16px' }}>
-                  {youpiQrUrl
-                    ? <img src={youpiQrUrl} alt="UPI QR Code" style={{ width:'200px', height:'200px', border:'1px solid #e5e7eb', borderRadius:'8px' }} />
+                {/* QR Code */}
+                <div style={{ display:'flex', justifyContent:'center', marginBottom:'12px' }}>
+                  {youpiSession?.qr_svg
+                    ? <div
+                        dangerouslySetInnerHTML={{ __html: youpiSession.qr_svg }}
+                        style={{ width:'210px', height:'210px', display:'flex', alignItems:'center', justifyContent:'center' }}
+                      />
                     : (
-                      <div style={{ width:'200px', height:'200px', border:'2px dashed #e5e7eb', borderRadius:'8px', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', color:'#9ca3af', fontSize:'0.75rem', textAlign:'center', padding:'12px' }}>
+                      <div style={{ width:'210px', height:'210px', border:'2px dashed #e5e7eb', borderRadius:'8px', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', color:'#9ca3af', fontSize:'0.75rem', textAlign:'center', padding:'12px' }}>
                         <div style={{ fontSize:'2rem', marginBottom:'8px' }}>📱</div>
-                        <div>QR loading…<br/>Open your UPI app and scan manually</div>
+                        <div>QR unavailable<br/>Use UPI ID below</div>
                       </div>
                     )
                   }
                 </div>
 
+                {/* UPI ID text fallback */}
+                {youpiSession?.upi_id && (
+                  <div style={{ textAlign:'center', marginBottom:'12px' }}>
+                    <div style={{ fontSize:'0.7rem', color:'#9ca3af', marginBottom:'3px' }}>Or pay to UPI ID</div>
+                    <div style={{ fontFamily:'monospace', fontWeight:700, fontSize:'1rem', color:'#1B4332', background:'#f0fdf4', padding:'6px 16px', borderRadius:'6px', display:'inline-block' }}>
+                      {youpiSession.upi_id}
+                    </div>
+                  </div>
+                )}
+
+                {/* Mobile intent link */}
+                {youpiSession?.upi_uri && (
+                  <div style={{ textAlign:'center', marginBottom:'14px' }}>
+                    <a
+                      href={youpiSession.upi_uri}
+                      style={{ fontSize:'0.78rem', color:'#1B4332', textDecoration:'none', background:'#f0fdf4', border:'1px solid #bbf7d0', padding:'7px 16px', borderRadius:'6px', display:'inline-block', fontWeight:500 }}
+                    >
+                      📲 Open UPI App (mobile)
+                    </a>
+                  </div>
+                )}
+
                 <div style={{ background:'#f0fdf4', border:'1px solid #bbf7d0', borderRadius:'8px', padding:'10px 14px', fontSize:'0.78rem', color:'#166534', marginBottom:'18px', lineHeight:1.6 }}>
                   1. Open any UPI app (GPay, PhonePe, Paytm, BHIM)<br/>
-                  2. Scan the QR code above<br/>
+                  2. Scan the QR above or tap "Open UPI App" on mobile<br/>
                   3. Pay <strong>₹{grandTotal.toLocaleString()}</strong> exactly<br/>
                   4. Note the transaction ID and come back here
                 </div>
