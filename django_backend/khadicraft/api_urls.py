@@ -29,4 +29,7 @@ urlpatterns = [
 
     # Tailor
     path('tailor/', include('apps.tailor.urls')),
+
+    # Brevo email test (admin-only, DEBUG mode only)
+    path('debug/', include('apps.debug_tools.urls')),
 ]

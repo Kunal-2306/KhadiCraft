@@ -15,6 +15,7 @@ import Register        from './pages/auth/Register';
 import VerifyOtp       from './pages/auth/VerifyOtp';
 import ForgotPassword  from './pages/auth/ForgotPassword';
 import ResetPassword   from './pages/auth/ResetPassword';
+import GoogleCallback  from './pages/auth/GoogleCallback';
 
 // Customer Pages
 import Home            from './pages/Home';
@@ -23,6 +24,7 @@ import ProductDetail   from './pages/ProductDetail';
 import Cart            from './pages/Cart';
 import Checkout        from './pages/Checkout';
 import OrderSuccess    from './pages/OrderSuccess';
+import OrderPending    from './pages/OrderPending';
 import TrackOrder      from './pages/TrackOrder';
 import CustomTailoring from './pages/CustomTailoring';
 import Appointments    from './pages/Appointments';
@@ -57,6 +59,7 @@ import AdminWholesale  from './pages/admin/Wholesale';
 import AdminReports    from './pages/admin/Reports';
 import AdminSettings   from './pages/admin/Settings';
 import AdminBanners    from './pages/admin/Banners';
+import AdminUpiConfig  from './pages/admin/UpiConfig';
 
 // Tailor Pages
 import TailorDashboard from './pages/tailor/Dashboard';
@@ -95,11 +98,12 @@ export default function App() {
       <Routes>
 
         {/* ── AUTH ── */}
-        <Route path="/login"           element={<Login />} />
-        <Route path="/register"        element={<Register />} />
-        <Route path="/verify-email"    element={<VerifyOtp />} />
-        <Route path="/forgot-password" element={<ForgotPassword />} />
-        <Route path="/reset-password"  element={<ResetPassword />} />
+        <Route path="/login"                    element={<Login />} />
+        <Route path="/register"                 element={<Register />} />
+        <Route path="/verify-email"             element={<VerifyOtp />} />
+        <Route path="/forgot-password"          element={<ForgotPassword />} />
+        <Route path="/reset-password"           element={<ResetPassword />} />
+        <Route path="/auth/google/callback"     element={<GoogleCallback />} />
 
         {/* ── CUSTOMER / PUBLIC ── */}
         <Route element={<CustomerLayout />}>
@@ -116,6 +120,7 @@ export default function App() {
           {/* ── PROTECTED CUSTOMER ── */}
           <Route path="/checkout" element={<PrivateRoute><Checkout /></PrivateRoute>} />
           <Route path="/order-success/:number" element={<PrivateRoute><OrderSuccess /></PrivateRoute>} />
+          <Route path="/order-pending/:number" element={<PrivateRoute><OrderPending /></PrivateRoute>} />
           <Route path="/book-appointment" element={<PrivateRoute><BookAppointment /></PrivateRoute>} />
 
           {/* ── ACCOUNT ── */}
@@ -149,6 +154,7 @@ export default function App() {
           <Route path="reports"               element={<AdminReports />} />
           <Route path="settings"              element={<AdminSettings />} />
           <Route path="banners"               element={<AdminBanners />} />
+          <Route path="upi-config"            element={<AdminUpiConfig />} />
         </Route>
 
         {/* ── TAILOR ── */}

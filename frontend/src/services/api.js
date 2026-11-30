@@ -168,6 +168,22 @@ export const paymentAPI = {
   history:     ()  => api.get('/payments/history'),
 };
 
+// ── YOUPI-PG ────────────────────────────────────────────────
+export const youpiAPI = {
+  createSession:    (d)  => api.post('/payments/youpi/create-session', d),
+  getStatus:        (id) => api.get(`/payments/youpi/status/${id}`),
+  // Checkout email OTP
+  sendCheckoutOtp:  ()   => api.post('/payments/checkout-otp/send', {}),
+  verifyCheckoutOtp:(d)  => api.post('/payments/checkout-otp/verify', d),
+  // QR proxy & UTR submission
+  getQr:            (sid) => api.get(`/payments/youpi/qr/${sid}`, { responseType: 'arraybuffer' }),
+  submitUtr:        (d)  => api.post('/payments/youpi/submit-utr', d),
+  // Admin only
+  getConfig:        ()   => api.get('/payments/youpi/config'),
+  setUpiId:         (d)  => api.post('/payments/youpi/config', d),
+  adminVerify:      (d)  => api.post('/payments/youpi/admin-verify', d),
+};
+
 // ── WHOLESALE ───────────────────────────────────────────────
 export const wholesaleAPI = {
   register:     (d) => api.post('/wholesale/register', d),

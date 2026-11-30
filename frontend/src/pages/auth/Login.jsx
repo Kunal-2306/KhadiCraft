@@ -46,7 +46,6 @@ export default function Login() {
 
     setGoogleLoading(true);
 
-    // Build the Google OAuth2 popup URL directly — avoids One Tap dismissal issues
     const params = new URLSearchParams({
       client_id:     GOOGLE_CLIENT_ID,
       redirect_uri:  window.location.origin + '/auth/google/callback',
@@ -72,45 +71,45 @@ export default function Login() {
       return;
     }
 
-    // Poll the popup for the access_token in the redirect URL
-    const timer = setInterval(async () => {
-      try {
-        if (popup.closed) {
-          clearInterval(timer);
-          setGoogleLoading(false);
-          return;
-        }
-        const url = popup.location.href;
-        if (url && url.includes('access_token')) {
-          clearInterval(timer);
-          popup.close();
+    // The callback page posts the token back via postMessage — much more reliable
+    // than polling popup.location.href which throws cross-origin errors.
+    const handleMessage = async (event) => {
+      if (event.origin !== window.location.origin) return;
+      if (!event.data || event.data.type !== 'GOOGLE_OAUTH_TOKEN') return;
 
-          const hash   = new URL(url).hash.substring(1);
-          const result = Object.fromEntries(new URLSearchParams(hash));
-          const access_token = result.access_token;
+      window.removeEventListener('message', handleMessage);
+      clearInterval(closedTimer);
 
-          if (!access_token) {
-            setGoogleLoading(false);
-            toast.error('Google sign-in failed. No token received.');
-            return;
-          }
-
-          try {
-            const data = await googleLogin(access_token);
-            toast.success(`Welcome, ${data.user.name}!`);
-            if (data.user.role === 'admin' || data.user.role === 'staff') navigate('/admin');
-            else if (data.user.role === 'tailor') navigate('/tailor');
-            else navigate(from);
-          } catch (err) {
-            toast.error(err.message || 'Google sign-in failed.');
-          } finally {
-            setGoogleLoading(false);
-          }
-        }
-      } catch {
-        // Cross-origin access blocked until redirect — ignore and keep polling
+      const access_token = event.data.access_token;
+      if (!access_token) {
+        setGoogleLoading(false);
+        toast.error('Google sign-in failed. No token received.');
+        return;
       }
-    }, 300);
+
+      try {
+        const data = await googleLogin(access_token);
+        toast.success(`Welcome, ${data.user.name}!`);
+        if (data.user.role === 'admin' || data.user.role === 'staff') navigate('/admin');
+        else if (data.user.role === 'tailor') navigate('/tailor');
+        else navigate(from);
+      } catch (err) {
+        toast.error(err.message || 'Google sign-in failed.');
+      } finally {
+        setGoogleLoading(false);
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+
+    // Fallback: if the user closes the popup without signing in, stop loading
+    const closedTimer = setInterval(() => {
+      if (popup.closed) {
+        clearInterval(closedTimer);
+        window.removeEventListener('message', handleMessage);
+        setGoogleLoading(false);
+      }
+    }, 500);
   };
 
   return (

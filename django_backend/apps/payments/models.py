@@ -34,3 +34,20 @@ class Payment(models.Model):
 
     def __str__(self):
         return f"Payment {self.payment_reference} - {self.status}"
+
+
+class WebhookDelivery(models.Model):
+    """
+    Deduplication table for YouPI-PG (and any other gateway) webhook deliveries.
+    Store the delivery ID on first receipt; ignore duplicates.
+    """
+    delivery_id = models.CharField(max_length=200, unique=True)
+    received_at = models.DateTimeField(auto_now_add=True)
+    source = models.CharField(max_length=50, default='youpi')
+
+    class Meta:
+        db_table = 'webhook_deliveries'
+        ordering = ['-received_at']
+
+    def __str__(self):
+        return f"WebhookDelivery {self.delivery_id} ({self.source})"

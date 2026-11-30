@@ -54,11 +54,8 @@ class LoginSerializer(serializers.Serializer):
 
 class OtpRequestSerializer(serializers.Serializer):
     email = serializers.EmailField()
-
-    def validate_email(self, value):
-        if not User.objects.filter(email=value).exists():
-            raise serializers.ValidationError('No account found with this email.')
-        return value
+    # No email-existence check here — the view returns a generic message
+    # for unknown emails so we don't reveal whether an account exists.
 
 
 class OtpVerifySerializer(serializers.Serializer):
@@ -68,11 +65,7 @@ class OtpVerifySerializer(serializers.Serializer):
 
 class ForgotPasswordSerializer(serializers.Serializer):
     email = serializers.EmailField()
-
-    def validate_email(self, value):
-        if not User.objects.filter(email=value).exists():
-            raise serializers.ValidationError('No account found with this email.')
-        return value
+    # Same: no existence check — view handles it safely.
 
 
 class ResetPasswordSerializer(serializers.Serializer):

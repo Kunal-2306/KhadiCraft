@@ -26,6 +26,7 @@ class Order(models.Model):
         ('upi', 'UPI'),
         ('bank_transfer', 'Bank Transfer'),
         ('razorpay', 'Razorpay'),
+        ('youpi_upi', 'UPI Direct (YouPI)'),
     ]
 
     user = models.ForeignKey(

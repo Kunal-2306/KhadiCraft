@@ -116,6 +116,14 @@ AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
 ]
 
+# ── Cache (used for OTP rate limiting and resend cooldown) ─────
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'khadicraft-otp-cache',
+    }
+}
+
 # ── Custom User Model ──────────────────────────────────────────
 AUTH_USER_MODEL = 'authentication.User'
 
@@ -202,6 +210,22 @@ DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'KhadiCraft <noreply@khadic
 # ── Razorpay ───────────────────────────────────────────────────
 RAZORPAY_KEY = os.getenv('RAZORPAY_KEY', '')
 RAZORPAY_SECRET = os.getenv('RAZORPAY_SECRET', '')
+
+# ── Brevo (transactional email OTP) ───────────────────────────
+# Get free API key from https://app.brevo.com/settings/keys/api
+BREVO_API_KEY     = os.getenv('BREVO_API_KEY', '')
+BREVO_SENDER_EMAIL = os.getenv('BREVO_SENDER_EMAIL', DEFAULT_FROM_EMAIL)
+BREVO_SENDER_NAME  = os.getenv('BREVO_SENDER_NAME', 'KhadiCraft by Goldy')
+
+# ── YouPI-PG (self-hosted UPI gateway) ────────────────────────
+# Server-side only — never expose these in frontend env vars.
+YOUPI_API_URL          = os.getenv('YOUPI_API_URL', 'http://localhost:6100')
+YOUPI_CHECKOUT_URL     = os.getenv('YOUPI_CHECKOUT_URL', 'http://localhost:7000')
+YOUPI_MERCHANT_ID      = os.getenv('YOUPI_MERCHANT_ID', '')
+YOUPI_MERCHANT_API_KEY = os.getenv('YOUPI_MERCHANT_API_KEY', '')
+YOUPI_WEBHOOK_SECRET   = os.getenv('YOUPI_WEBHOOK_SECRET', '')
+# Frontend return URL base (e.g. https://khadicraft.com or http://localhost:3000)
+CUSTOMER_RETURN_URL    = os.getenv('CUSTOMER_RETURN_URL', 'http://localhost:3000')
 
 # ── Anthropic ─────────────────────────────────────────────────
 ANTHROPIC_API_KEY = os.getenv('ANTHROPIC_API_KEY', '')
