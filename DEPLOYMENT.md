@@ -1,7 +1,7 @@
 # KhadiCraft — Deployment Guide
 
 ## Architecture
-
+postgresql://khadicraft_db_user:1wTjDzQFbaj9fnwoYI574Y0tUDmb0Mxe@dpg-dc6rb8ff3r2c73cq59c0-a/khadicraft_db
 ```
 Browser
   │

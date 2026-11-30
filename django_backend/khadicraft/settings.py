@@ -83,29 +83,40 @@ TEMPLATES = [
 WSGI_APPLICATION = 'khadicraft.wsgi.application'
 
 # ── Database ──────────────────────────────────────────────────
-DATABASE_URL = os.getenv('DATABASE_URL', '').strip()
+DATABASE_URL = os.getenv('DATABASE_URL', '').strip().strip('"').strip("'")
 if DATABASE_URL:
-    DATABASES = {
-        'default': dj_database_url.config(default=DATABASE_URL, conn_max_age=600, ssl_require=True)
-    }
+    db_config = dj_database_url.parse(DATABASE_URL, conn_max_age=600, ssl_require=True)
+    if not db_config.get('NAME'):
+        fallback_name = os.getenv('DB_NAME', '').strip()
+        if fallback_name:
+            db_config['NAME'] = fallback_name
+        else:
+            from django.core.exceptions import ImproperlyConfigured
+            raise ImproperlyConfigured(
+                "DATABASE_URL is missing a database name (e.g. "
+                "postgresql://user:password@host:5432/khadicraft_db). "
+                "Check your Render DATABASE_URL environment variable."
+            )
+    DATABASES = {'default': db_config}
 else:
-    db_engine = os.getenv('DB_ENGINE', 'django.db.backends.sqlite3')
+    db_engine = os.getenv('DB_ENGINE', '').strip() or 'django.db.backends.sqlite3'
     if db_engine == 'django.db.backends.sqlite3':
+        db_name = os.getenv('DB_NAME', '').strip() or 'khadicraft_db'
         DATABASES = {
             'default': {
                 'ENGINE': 'django.db.backends.sqlite3',
-                'NAME': BASE_DIR / (os.getenv('DB_NAME', 'khadicraft_db') + '.sqlite3'),
+                'NAME': BASE_DIR / f'{db_name}.sqlite3',
             }
         }
     else:
         DATABASES = {
             'default': {
                 'ENGINE': db_engine,
-                'NAME': os.getenv('DB_NAME', 'khadicraft_db'),
-                'USER': os.getenv('DB_USER', 'postgres'),
+                'NAME': os.getenv('DB_NAME', '').strip() or 'khadicraft_db',
+                'USER': os.getenv('DB_USER', '').strip() or 'postgres',
                 'PASSWORD': os.getenv('DB_PASSWORD', ''),
-                'HOST': os.getenv('DB_HOST', 'localhost'),
-                'PORT': os.getenv('DB_PORT', '5432'),
+                'HOST': os.getenv('DB_HOST', '').strip() or 'localhost',
+                'PORT': os.getenv('DB_PORT', '').strip() or '5432',
             }
         }
 
