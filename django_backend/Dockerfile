@@ -24,17 +24,19 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy project source
 COPY . .
 
-# Collect static files at build time
-RUN python manage.py collectstatic --no-input
-
-# Create media directory
+# Create media directory (used for local dev; production uses S3)
 RUN mkdir -p /app/media
 
-# Run migrations then start Gunicorn
-# (migrations also run at deploy via Procfile/render.yaml)
-EXPOSE 8000
+# Collect static files at build time
+# SECRET_KEY is set to a dummy value here only for collectstatic —
+# the real SECRET_KEY from Render env vars is used at runtime.
+RUN SECRET_KEY=collectstatic-only-dummy-key python manage.py collectstatic --no-input
 
-CMD ["gunicorn", "khadicraft.wsgi:application", \
-     "--bind", "0.0.0.0:8000", \
-     "--workers", "2", \
-     "--timeout", "120"]
+# Entrypoint: run migrations + createcachetable then start gunicorn
+# Uses $PORT injected by Render (defaults to 8000 for local Docker use)
+CMD sh -c "python manage.py migrate --no-input && \
+           python manage.py createcachetable --no-input && \
+           gunicorn khadicraft.wsgi:application \
+             --bind 0.0.0.0:${PORT:-8000} \
+             --workers 2 \
+             --timeout 120"
