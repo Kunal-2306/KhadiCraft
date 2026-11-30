@@ -33,6 +33,10 @@ Thumbs.db
 *.pyo
 __pycache__/
 
+# ── Large demo assets (YOUPI demo videos, not needed) ──────
+youpi-pg/YouPI-PG-main/assets/*.mp4
+youpi-pg/YouPI-PG-main/assets/*.mov
+
 # ── Docker ─────────────────────────────────────────────────
 .env
 .env.*
