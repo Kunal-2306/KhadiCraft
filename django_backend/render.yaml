@@ -20,10 +20,10 @@ services:
       - key: ALLOWED_HOSTS
         value: ".onrender.com,localhost"
       - key: CORS_ALLOWED_ORIGINS
-        value: "https://khadi-craft-seven.vercel.app,http://localhost:3000"
+        value: "https://khadi-craft-seven.vercel.app,https://khadicraft.kesug.com,http://localhost:3000"
       # ── REQUIRED: set this to your actual frontend URL ─────────────────────
       - key: CUSTOMER_RETURN_URL
-        value: "https://khadi-craft-seven.vercel.app"
+        value: "https://khadicraft.kesug.com"
       # ── Email via Brevo (set secrets in Render dashboard → Environment) ────
       - key: EMAIL_BACKEND
         value: "django.core.mail.backends.smtp.EmailBackend"
