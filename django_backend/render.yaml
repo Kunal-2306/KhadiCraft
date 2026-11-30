@@ -4,7 +4,7 @@ services:
     runtime: python
     rootDir: .
     buildCommand: pip install -r requirements.txt && python manage.py collectstatic --no-input
-    startCommand: gunicorn khadicraft.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+    startCommand: python manage.py migrate --no-input && gunicorn khadicraft.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120
     envVars:
       - key: DEBUG
         value: "False"
@@ -17,20 +17,28 @@ services:
       # Render injects RENDER_EXTERNAL_HOSTNAME — settings.py adds it to ALLOWED_HOSTS automatically
       - key: ALLOWED_HOSTS
         value: ".onrender.com,localhost"
-      # ── IMPORTANT: set this to your Vercel frontend URL after first deploy ──
-      # e.g. https://khadicraft.vercel.app
+      # ── IMPORTANT: update this to your Vercel frontend URL after first deploy ──
       - key: CORS_ALLOWED_ORIGINS
         value: "https://your-frontend.vercel.app,http://localhost:3000"
-      # ── Email (set real values in Render dashboard, not here) ──
+      # ── Email via Brevo ──
       - key: EMAIL_BACKEND
         value: "django.core.mail.backends.smtp.EmailBackend"
-      # Set these in Render dashboard → Environment:
-      # EMAIL_HOST_USER      = your Gmail address
-      # EMAIL_HOST_PASSWORD  = your Gmail app password
-      # DEFAULT_FROM_EMAIL   = KhadiCraft <you@gmail.com>
-      # RAZORPAY_KEY         = rzp_live_xxxx
-      # RAZORPAY_SECRET      = your secret
-      # ANTHROPIC_API_KEY    = sk-ant-xxxx
+      # Set the following in Render dashboard → Environment (not here — these are secrets):
+      # BREVO_API_KEY          = xkeysib-xxxx
+      # BREVO_SENDER_EMAIL     = your@email.com
+      # BREVO_SENDER_NAME      = KhadiCraft by Goldy
+      # EMAIL_HOST_USER        = your Gmail (fallback if no Brevo key)
+      # EMAIL_HOST_PASSWORD    = your Gmail App Password
+      # DEFAULT_FROM_EMAIL     = KhadiCraft <your@gmail.com>
+      # RAZORPAY_KEY           = rzp_live_xxxx
+      # RAZORPAY_SECRET        = your-razorpay-secret
+      # ANTHROPIC_API_KEY      = sk-ant-xxxx
+      # YOUPI_API_URL          = https://your-youpi-instance.com (if using YouPI)
+      # YOUPI_CHECKOUT_URL     = https://your-youpi-checkout.com
+      # YOUPI_MERCHANT_ID      = your-merchant-id
+      # YOUPI_MERCHANT_API_KEY = your-merchant-api-key
+      # YOUPI_WEBHOOK_SECRET   = your-webhook-secret
+      # CUSTOMER_RETURN_URL    = https://your-frontend.vercel.app
 
 databases:
   - name: khadicraft-db
