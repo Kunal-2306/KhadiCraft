@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { productAPI } from '../services/api';
+import { getImageUrl } from '../utils/imageUrl';
 
 export default function Home() {
   const [featuredProducts, setFeaturedProducts] = useState([]);
@@ -567,7 +568,7 @@ export default function Home() {
                   <Link to={`/product/${p.slug}`} key={p.id} className="product-card product-card-anim">
                     <div className="product-img-wrap">
                       {(p.thumbnail_url || p.thumbnail) ? (
-                        <img src={p.thumbnail_url || `http://localhost:8000/media/${p.thumbnail}`} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        <img src={getImageUrl(p.thumbnail_url, p.thumbnail) || ''} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       ) : (
                         <div className="product-img-placeholder">🥻</div>
                       )}

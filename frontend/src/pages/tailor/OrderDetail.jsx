@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { tailorAPI } from '../../services/api';
 import toast from 'react-hot-toast';
+import { getImageUrl } from '../../utils/imageUrl';
 
 const STAGE_LABELS = {
   pending:              'Order Pending',
@@ -185,7 +186,7 @@ export default function TailorOrderDetail() {
             <div style={{ background:'#fff', border:'1px solid #e5e7eb', borderRadius:'12px', padding:'20px' }}>
               <h3 style={{ fontSize:'0.9rem', fontWeight:600, marginBottom:'12px' }}>🖼️ Reference Image</h3>
               <img
-                src={`http://localhost:8000/media/${order.reference_image}`}
+                src={getImageUrl(null, order.reference_image)}
                 alt="Reference"
                 style={{ maxWidth:'100%', maxHeight:'300px', borderRadius:'8px', border:'1px solid #e5e7eb', objectFit:'contain' }}
               />

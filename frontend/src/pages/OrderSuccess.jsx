@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { orderAPI } from '../services/api';
+import { getImageUrl } from '../utils/imageUrl';
 
 const card = {
   background: '#fff',
@@ -145,7 +146,7 @@ export default function OrderSuccess() {
                   fontSize: '1.6rem',
                 }}>
                   {item.thumbnail
-                    ? <img src={`http://localhost:8000/media/${item.thumbnail}`} alt={item.product_name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    ? <img src={getImageUrl(null, item.thumbnail)} alt={item.product_name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     : '🏷️'}
                 </div>
 

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { profileAPI, orderAPI, paymentAPI, youpiAPI } from '../services/api';
 import { useCartStore } from '../context/cartStore';
 import { useAuthStore } from '../context/authStore';
+import { getImageUrl } from '../utils/imageUrl';
 import toast from 'react-hot-toast';
 
 const RAZORPAY_KEY = import.meta.env.VITE_RAZORPAY_KEY || 'rzp_test_RuNrgdCHsyUsJ8';
@@ -428,7 +429,7 @@ export default function Checkout() {
                   <div key={item.key} style={{ display:'flex', gap:'12px', alignItems:'center', padding:'10px', background:'#f9fafb', borderRadius:'6px' }}>
                     <div style={{ width:'44px', height:'44px', background:'#f7f2ea', borderRadius:'6px', flexShrink:0, overflow:'hidden', display:'flex', alignItems:'center', justifyContent:'center', fontSize:'1.1rem' }}>
                       {(item.product.thumbnail_url || item.product.thumbnail)
-                        ? <img src={item.product.thumbnail_url || `http://localhost:8000/media/${item.product.thumbnail}`} style={{ width:'100%', height:'100%', objectFit:'cover' }} alt="" />
+                        ? <img src={getImageUrl(item.product.thumbnail_url, item.product.thumbnail)} style={{ width:'100%', height:'100%', objectFit:'cover' }} alt="" />
                         : '🏷️'}
                     </div>
                     <div style={{ flex:1 }}>

@@ -3,6 +3,7 @@
 // ============================================================
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { getImageUrl } from '../utils/imageUrl';
 import { productAPI, customOrderAPI, measurementAPI, appointmentAPI } from '../services/api';
 import { useAuthStore } from '../context/authStore';
 import toast from 'react-hot-toast';
@@ -172,7 +173,7 @@ export default function CustomTailoring() {
             {fabrics.map(f => {
               const rawPath = f.thumbnail_url || f.thumbnail || f.images?.[0]?.image_path;
               const imgUrl = rawPath
-                ? (rawPath.startsWith('http') ? rawPath : `http://localhost:8000/media/${rawPath}`)
+                ? (rawPath.startsWith('http') ? rawPath : getImageUrl(null, rawPath) || '/placeholders/product-fabric.png')
                 : '/placeholders/product-fabric.png';
               const isSelected = fabric?.id === f.id;
               return (

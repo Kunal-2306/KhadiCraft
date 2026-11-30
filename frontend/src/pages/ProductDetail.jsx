@@ -3,6 +3,7 @@
 // ============================================================
 import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
+import { getImageUrl } from '../utils/imageUrl';
 import { productAPI, reviewAPI } from '../services/api';
 import { useCartStore } from '../context/cartStore';
 import { useAuthStore } from '../context/authStore';
@@ -92,7 +93,7 @@ export default function ProductDetail() {
         <div>
           <div style={{ background: '#f7f2ea', borderRadius: '10px', overflow: 'hidden', aspectRatio: '4/5', marginBottom: '12px', position: 'relative' }}>
             {(images[selImg]?.url || images[selImg]?.image_path)
-              ? <img src={images[selImg].url || `http://localhost:8000/media/${images[selImg].image_path}`} alt={product.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
+              ? <img src={getImageUrl(images[selImg].url, images[selImg].image_path)} alt={product.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
               : <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '5rem' }}>🏷️</div>
             }
             {disc > 0 && <div style={{ position: 'absolute', top: '14px', left: '14px', background: '#1B4332', color: '#fff', padding: '5px 12px', borderRadius: '2px', fontSize: '0.78rem', fontWeight: 600 }}>{disc}% OFF</div>}
@@ -102,7 +103,7 @@ export default function ProductDetail() {
               {images.map((img, i) => (
                 <button key={i} onClick={() => setSelImg(i)} style={{ aspectRatio: '1', background: '#f7f2ea', borderRadius: '6px', overflow: 'hidden', border: `2px solid ${selImg === i ? '#1B4332' : 'transparent'}`, cursor: 'pointer', padding: 0 }}>
                   {(img.url || img.image_path)
-                    ? <img src={img.url || `http://localhost:8000/media/${img.image_path}`} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
+                    ? <img src={getImageUrl(img.url, img.image_path)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
                     : <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.2rem' }}>🏷️</div>
                   }
                 </button>
@@ -260,7 +261,7 @@ export default function ProductDetail() {
               <Link to={`/product/${p.slug}`} key={p.id} style={{ textDecoration: 'none', color: 'inherit', background: '#fff', border: '1px solid #f0ece4', borderRadius: '8px', overflow: 'hidden', transition: 'all .2s', display: 'block' }}>
                 <div style={{ aspectRatio: '3/4', background: '#f7f2ea', overflow: 'hidden' }}>
                   {(p.thumbnail_url || p.thumbnail)
-                    ? <img src={p.thumbnail_url || `http://localhost:8000/media/${p.thumbnail}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} alt={p.name}/>
+                    ? <img src={getImageUrl(p.thumbnail_url, p.thumbnail)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} alt={p.name}/>
                     : <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '2.5rem' }}>🏷️</div>}
                 </div>
                 <div style={{ padding: '12px' }}>

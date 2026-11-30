@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { adminAPI } from '../../services/api';
 import toast from 'react-hot-toast';
+import { getImageUrl } from '../../utils/imageUrl';
 
 const STAGE_ORDER = [
   'pending','confirmed','fabric_selected','measurement_received',
@@ -117,7 +118,7 @@ export default function AdminCustomOrderDetail() {
     setSaving(true);
     try {
       await adminAPI.addNote?.(id, { note: adminNote }) || 
-        await fetch(`http://localhost:8000/api/admin/custom-orders/${id}/notes`, {
+        await fetch(`${import.meta.env.VITE_API_URL || '/api'}/admin/custom-orders/${id}/notes`, {
           method:'POST', headers:{'Content-Type':'application/json','Authorization':`Bearer ${localStorage.getItem('kc_token')}`},
           body: JSON.stringify({ note: adminNote })
         });
@@ -214,7 +215,7 @@ export default function AdminCustomOrderDetail() {
           {order.reference_image && (
             <div className="admin-table-card">
               <h3 style={{fontSize:'0.9rem',fontWeight:600,marginBottom:'12px'}}>🖼️ Reference Image</h3>
-              <img src={`http://localhost:8000/media/${order.reference_image}`} alt="Reference"
+              <img src={getImageUrl(null, order.reference_image)} alt="Reference"
                 style={{maxWidth:'100%',maxHeight:'300px',borderRadius:'8px',border:'1px solid #e5e7eb',objectFit:'contain'}}/>
             </div>
           )}

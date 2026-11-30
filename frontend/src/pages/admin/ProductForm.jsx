@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useDropzone } from 'react-dropzone';
 import { adminAPI } from '../../services/api';
+import { getImageUrl } from '../../utils/imageUrl';
 import toast from 'react-hot-toast';
 
 export default function ProductForm() {
@@ -314,7 +315,7 @@ export default function ProductForm() {
               <div className="img-preview-grid">
                 {existingImgs.map(img=>(
                   <div key={img.id} className="img-preview">
-                    <img src={`http://localhost:8000/media/${img.image_path}`} alt=""/>
+                    <img src={getImageUrl(null, img.image_path)} alt=""/>
                     <button className="img-preview-del">✕</button>
                   </div>
                 ))}

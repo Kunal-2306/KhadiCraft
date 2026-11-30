@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { adminAPI } from '../../services/api';
 import toast from 'react-hot-toast';
+import { getImageUrl } from '../../utils/imageUrl';
 
 const PAY_COLOR = { pending: '#f59e0b', paid: '#059669', partial: '#3b82f6', failed: '#ef4444', refunded: '#6b7280' };
 const FLOW = ['pending', 'confirmed', 'processing', 'ready', 'dispatched', 'delivered'];
@@ -89,7 +90,7 @@ export default function AdminOrderDetail() {
               <div key={item.id} style={{ display: 'flex', gap: '12px', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid #f3f4f6' }}>
                 <div style={{ width: '50px', height: '50px', background: '#f7f2ea', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.3rem', flexShrink: 0, overflow: 'hidden' }}>
                   {item.thumbnail
-                    ? <img src={`http://localhost:8000/media/${item.thumbnail}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} alt="" />
+                    ? <img src={getImageUrl(null, item.thumbnail)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} alt="" />
                     : '🏷️'}
                 </div>
                 <div style={{ flex: 1 }}>
