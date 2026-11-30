@@ -14,6 +14,8 @@ const navItems = [
   { label: 'Inventory', path: '/admin/inventory', icon: '📊' },
   { label: 'Users', path: '/admin/users', icon: '👥' },
   { label: 'Wholesale', path: '/admin/wholesale', icon: '🏭' },
+  { label: 'UPI Payments', path: '/admin/upi-payments', icon: '💸' },
+  { label: 'UPI Config', path: '/admin/upi-config', icon: '🏦' },
   { label: 'Banners', path: '/admin/banners', icon: '🖼️' },
   { label: 'Reports', path: '/admin/reports', icon: '📈' },
   { label: 'Settings', path: '/admin/settings', icon: '⚙️' },

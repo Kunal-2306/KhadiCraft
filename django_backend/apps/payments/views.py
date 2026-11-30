@@ -1,9 +1,12 @@
 import hmac
 import hashlib
+import io
 import json
 import uuid
 import secrets
 import requests
+from urllib.parse import urlencode
+
 from django.conf import settings
 from django.utils import timezone
 from django.core.cache import cache
@@ -20,7 +23,9 @@ from apps.utils import (
 )
 from apps.permissions import IsAdminOrStaff
 from apps.orders.models import Order
+from apps.settings.models import Setting
 from .models import Payment, WebhookDelivery
+
 
 # ── Checkout OTP cache-key helpers ────────────────────────────────────────────
 
@@ -30,65 +35,86 @@ def _co_ts_key(uid):        return f"checkout_otp_ts:{uid}"
 def _co_rate_key(uid):      return f"checkout_otp_rate:{uid}"
 def _co_attempts_key(uid):  return f"checkout_otp_attempts:{uid}"
 
-CO_COOLDOWN    = 60       # seconds between resends
-CO_RATE_MAX    = 5        # max sends per hour
-CO_RATE_WINDOW = 3600
+CO_COOLDOWN     = 60
+CO_RATE_MAX     = 5
+CO_RATE_WINDOW  = 3600
 CO_MAX_ATTEMPTS = 5
-CO_LOCKOUT      = 300     # 5-minute lockout
-CO_TOKEN_TTL    = 900     # checkout token valid 15 minutes
+CO_LOCKOUT      = 300
+CO_TOKEN_TTL    = 900
 
 
 class PaymentSerializer(serializers.ModelSerializer):
+    order_number = serializers.SerializerMethodField()
+    customer_name  = serializers.SerializerMethodField()
+    customer_email = serializers.SerializerMethodField()
+
     class Meta:
         model = Payment
         fields = [
             'id', 'payment_reference', 'payment_method', 'amount',
             'status', 'gateway_order_id', 'gateway_payment_id',
-            'paid_at', 'created_at', 'updated_at',
+            'gateway_response', 'paid_at', 'created_at', 'updated_at',
+            'order_number', 'customer_name', 'customer_email',
         ]
 
+    def get_order_number(self, obj):
+        return obj.order.order_number if obj.order else None
 
-# ── Helpers ───────────────────────────────────────────────────────────────────
+    def get_customer_name(self, obj):
+        return obj.user.name if obj.user else None
 
-def _youpi_admin_headers():
-    """Headers for YouPI admin API calls (uses ADMIN_API_TOKEN from secrets)."""
-    import os
-    secrets_path = settings.BASE_DIR.parent / 'youpi-pg' / 'YouPI-PG-main' / 'data' / '.secrets' / 'admin_api_token'
-    try:
-        token = secrets_path.read_text().strip()
-    except Exception:
-        token = ''
-    return {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
+    def get_customer_email(self, obj):
+        return obj.user.email if obj.user else None
 
 
-def _youpi_merchant_headers():
-    """Headers for YouPI merchant API calls."""
-    return {
-        'Content-Type': 'application/json',
-        'X-Merchant-Key': getattr(settings, 'YOUPI_MERCHANT_API_KEY', ''),
-        'X-Merchant-Id': getattr(settings, 'YOUPI_MERCHANT_ID', ''),
+# ── UPI URI builder ───────────────────────────────────────────────────────────
+
+def _build_upi_uri(upi_id: str, payee_name: str, amount: str, order_number: str) -> str:
+    """Standard UPI deep-link URI — works with GPay, PhonePe, Paytm, BHIM."""
+    params = {
+        'pa': upi_id,
+        'pn': payee_name,
+        'am': amount,
+        'cu': 'INR',
+        'tn': f'KhadiCraft Order {order_number}',
     }
+    return 'upi://pay?' + urlencode(params)
+
+
+def _generate_qr_svg(data: str, size: int = 240) -> str:
+    """Generate a pure-SVG QR code from a string. No external service needed."""
+    import qrcode
+    import qrcode.image.svg
+
+    factory = qrcode.image.svg.SvgPathImage
+    qr = qrcode.QRCode(
+        version=None,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        box_size=10,
+        border=2,
+        image_factory=factory,
+    )
+    qr.add_data(data)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color='#1B4332', back_color='white')
+    buf = io.BytesIO()
+    img.save(buf)
+    svg_bytes = buf.getvalue()
+    return svg_bytes.decode('utf-8')
 
 
 # ── Checkout Email OTP ────────────────────────────────────────────────────────
 
 class CheckoutOtpSendView(APIView):
-    """
-    Sends a Brevo email OTP to the authenticated customer before UPI checkout.
-    Reuses the existing generate_otp / hash_otp / send_otp_email infrastructure.
-    OTP is stored in Django cache (not on the User model — that's for account OTPs).
-    """
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
         uid = request.user.id
 
-        # Rate limit: 5 per hour
         rate = cache.get(_co_rate_key(uid), 0)
         if rate >= CO_RATE_MAX:
             return error_response('Too many OTP requests. Please wait an hour.', status=429)
 
-        # Resend cooldown
         sent_ts = cache.get(_co_ts_key(uid))
         if sent_ts:
             elapsed = timezone.now().timestamp() - sent_ts
@@ -98,22 +124,21 @@ class CheckoutOtpSendView(APIView):
                     f'Please wait {remaining} seconds before requesting a new OTP.', status=429
                 )
 
-        otp = generate_otp()
+        otp      = generate_otp()
         otp_hash = hash_otp(otp)
-        expires = otp_expires_at()
+        expires  = otp_expires_at()
 
-        cache.set(_co_hash_key(uid), otp_hash,  timeout=310)   # slightly > 5 min
+        cache.set(_co_hash_key(uid), otp_hash, timeout=310)
         cache.set(_co_exp_key(uid),  expires.timestamp(), timeout=310)
         cache.set(_co_ts_key(uid),   timezone.now().timestamp(), timeout=CO_COOLDOWN + 5)
-        cache.set(_co_rate_key(uid), rate + 1,  timeout=CO_RATE_WINDOW)
-        cache.delete(_co_attempts_key(uid))   # reset attempt counter on fresh OTP
+        cache.set(_co_rate_key(uid), rate + 1, timeout=CO_RATE_WINDOW)
+        cache.delete(_co_attempts_key(uid))
 
         delivered = send_otp_email(request.user, otp, 'checkout')
         if not delivered:
             return error_response('Failed to send OTP email. Please try again.', status=502)
 
         resp_data = {'message': 'OTP sent to your email. Valid for 5 minutes.'}
-        # Expose OTP in DEBUG only — never in production
         if getattr(settings, 'DEBUG', False):
             resp_data['debug_otp'] = otp
 
@@ -121,10 +146,6 @@ class CheckoutOtpSendView(APIView):
 
 
 class CheckoutOtpVerifyView(APIView):
-    """
-    Verifies the checkout email OTP. On success returns a short-lived checkout_token
-    (15 min TTL) that the frontend can use to prove email verification happened.
-    """
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
@@ -134,7 +155,6 @@ class CheckoutOtpVerifyView(APIView):
 
         uid = request.user.id
 
-        # Lockout check
         attempts = cache.get(_co_attempts_key(uid), 0)
         if attempts >= CO_MAX_ATTEMPTS:
             return error_response(
@@ -165,7 +185,6 @@ class CheckoutOtpVerifyView(APIView):
                 status=400,
             )
 
-        # Success — clear OTP keys and issue checkout token
         cache.delete(_co_hash_key(uid))
         cache.delete(_co_exp_key(uid))
         cache.delete(_co_attempts_key(uid))
@@ -176,54 +195,94 @@ class CheckoutOtpVerifyView(APIView):
         return success_response({'checkout_token': token}, 'Email verified.')
 
 
-class YoupiQrView(APIView):
+# ── Direct UPI Payment (no YOUPI server required) ─────────────────────────────
+
+class UpiDirectSessionView(APIView):
     """
-    Proxies the UPI QR SVG from YOUPI's checkout portal.
-    The merchant API key never reaches the browser.
+    Creates the order + payment record and returns a UPI URI + QR SVG.
+    Zero dependency on YOUPI — uses merchant UPI ID stored in Settings.
     """
     permission_classes = [IsAuthenticated]
 
-    def get(self, request, session_id):
-        youpi_url = getattr(settings, 'YOUPI_API_URL', '')
-        # QR lives on the checkout portal (port 7000), not the core API (6100)
-        checkout_portal_url = getattr(
-            settings, 'YOUPI_CHECKOUT_URL',
-            youpi_url.replace(':6100', ':7000') if youpi_url else 'http://localhost:7000'
-        )
+    def post(self, request):
+        order_id = request.data.get('order_id')
+        try:
+            order = Order.objects.get(id=order_id, user=request.user, deleted_at__isnull=True)
+        except Order.DoesNotExist:
+            return error_response('Order not found.', status=404)
+
+        upi_id    = Setting.get('payment.upi_id', '').strip()
+        upi_name  = Setting.get('payment.upi_name', 'KhadiCraft by Goldy').strip()
+
+        if not upi_id:
+            return error_response(
+                'UPI payments are not configured yet. Please use Cash on Delivery or contact support.',
+                status=503,
+            )
+
+        amount = str(round(float(order.total), 2))
+        upi_uri = _build_upi_uri(upi_id, upi_name, amount, order.order_number)
 
         try:
-            resp = requests.get(
-                f"{checkout_portal_url}/checkout/{session_id}/qr.svg",
-                timeout=8,
-            )
-            if resp.status_code == 200:
-                return HttpResponse(
-                    resp.content,
-                    content_type='image/svg+xml',
-                    status=200,
-                )
-            return error_response('QR not available yet.', status=resp.status_code)
-        except requests.exceptions.ConnectionError:
-            return error_response('Payment service is offline.', status=503)
-        except Exception as e:
-            return error_response(f'Could not fetch QR: {str(e)}', status=502)
+            qr_svg = _generate_qr_svg(upi_uri)
+        except Exception:
+            qr_svg = ''  # non-fatal — frontend shows text fallback
+
+        # Idempotent: one pending payment per order
+        ref = f"upi-{order.order_number}"
+        payment, _ = Payment.objects.update_or_create(
+            payment_reference=ref,
+            defaults={
+                'order':          order,
+                'user':           request.user,
+                'payment_method': 'upi_direct',
+                'amount':         order.total,
+                'status':         'pending',
+                'gateway_order_id': order.order_number,
+                'gateway_response': {
+                    'upi_id':   upi_id,
+                    'upi_name': upi_name,
+                    'upi_uri':  upi_uri,
+                    'created_at': timezone.now().isoformat(),
+                },
+            },
+        )
+
+        return success_response({
+            'upi_id':     upi_id,
+            'upi_name':   upi_name,
+            'upi_uri':    upi_uri,
+            'qr_svg':     qr_svg,
+            'amount':     amount,
+            'order_number': order.order_number,
+        })
 
 
-class YoupiSubmitUtrView(APIView):
+class UpiSubmitUtrView(APIView):
     """
-    Customer submits their UPI transaction reference (UTR) after paying.
-    Records the UTR on the Payment record. Order stays pending admin verification.
+    Customer submits their UTR after paying.
+    Order stays pending — only admin can confirm after bank verification.
+    Prevents duplicate UTR across orders (basic fraud check).
     """
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
         order_number = request.data.get('order_number', '').strip()
-        utr          = request.data.get('utr', '').strip()
+        utr          = request.data.get('utr', '').strip().upper()
 
         if not order_number:
             return error_response('order_number is required.', status=400)
         if not utr:
             return error_response('UTR / transaction reference is required.', status=400)
+        if len(utr) < 6:
+            return error_response('UTR must be at least 6 characters.', status=422)
+
+        # Duplicate UTR check across all payments
+        if Payment.objects.filter(gateway_payment_id=utr).exists():
+            return error_response(
+                'This UTR has already been submitted. Contact support if this is an error.',
+                status=422,
+            )
 
         try:
             order = Order.objects.get(order_number=order_number, user=request.user)
@@ -231,11 +290,20 @@ class YoupiSubmitUtrView(APIView):
             return error_response('Order not found.', status=404)
 
         payment = Payment.objects.filter(
-            order=order, payment_method='youpi_upi'
+            order=order, payment_method='upi_direct'
         ).order_by('-created_at').first()
 
         if not payment:
-            return error_response('No payment record found for this order.', status=404)
+            # Also check legacy youpi_upi method
+            payment = Payment.objects.filter(
+                order=order, payment_method='youpi_upi'
+            ).order_by('-created_at').first()
+
+        if not payment:
+            return error_response('No UPI payment record found for this order.', status=404)
+
+        if payment.status == 'paid':
+            return error_response('This payment is already verified.', status=400)
 
         payment.gateway_payment_id = utr
         payment.gateway_response = {
@@ -245,7 +313,133 @@ class YoupiSubmitUtrView(APIView):
         }
         payment.save(update_fields=['gateway_payment_id', 'gateway_response', 'updated_at'])
 
-        return success_response({'order_number': order_number}, 'UTR submitted. Awaiting admin verification.')
+        return success_response(
+            {'order_number': order_number},
+            'UTR submitted successfully. Your order will be confirmed after bank verification.'
+        )
+
+
+class UpiConfigView(APIView):
+    """
+    GET  — returns current merchant UPI configuration (admin only).
+    POST — updates UPI ID and payee name in Settings (admin only).
+    """
+    permission_classes = [IsAuthenticated, IsAdminOrStaff]
+
+    def get(self, request):
+        return success_response({
+            'upi_id':   Setting.get('payment.upi_id', ''),
+            'upi_name': Setting.get('payment.upi_name', 'KhadiCraft by Goldy'),
+        })
+
+    def post(self, request):
+        upi_id   = request.data.get('upi_id', '').strip()
+        upi_name = request.data.get('upi_name', '').strip() or 'KhadiCraft by Goldy'
+
+        if not upi_id:
+            return error_response('upi_id is required.', status=400)
+        if '@' not in upi_id:
+            return error_response('UPI ID must contain @ (e.g. name@ybl)', status=422)
+
+        Setting.set('payment.upi_id',   upi_id)
+        Setting.set('payment.upi_name', upi_name)
+
+        return success_response(
+            {'upi_id': upi_id, 'upi_name': upi_name},
+            'UPI configuration saved.'
+        )
+
+
+class UpiPendingPaymentsView(APIView):
+    """
+    Admin: list all pending UPI payments awaiting bank verification.
+    """
+    permission_classes = [IsAuthenticated, IsAdminOrStaff]
+
+    def get(self, request):
+        payments = Payment.objects.filter(
+            payment_method__in=['upi_direct', 'youpi_upi'],
+        ).select_related('order', 'user').order_by('-created_at')
+
+        status_filter = request.query_params.get('status')
+        if status_filter:
+            payments = payments.filter(status=status_filter)
+
+        return success_response({
+            'payments': PaymentSerializer(payments, many=True).data
+        })
+
+
+class AdminVerifyUpiPaymentView(APIView):
+    """
+    Admin manually verifies a UPI payment after checking bank records.
+    POST { order_number, utr, action } — action: 'approve' | 'reject'
+    Never auto-approves — always requires explicit admin decision.
+    """
+    permission_classes = [IsAuthenticated, IsAdminOrStaff]
+
+    def post(self, request):
+        order_number = request.data.get('order_number', '').strip()
+        utr          = request.data.get('utr', '').strip()
+        action       = request.data.get('action', 'approve')  # 'approve' | 'reject'
+
+        if not order_number:
+            return error_response('order_number is required.', status=400)
+        if action not in ('approve', 'reject'):
+            return error_response("action must be 'approve' or 'reject'.", status=422)
+
+        try:
+            order = Order.objects.get(order_number=order_number)
+        except Order.DoesNotExist:
+            return error_response('Order not found.', status=404)
+
+        payment = Payment.objects.filter(
+            order=order,
+            payment_method__in=['upi_direct', 'youpi_upi'],
+        ).order_by('-created_at').first()
+
+        if not payment:
+            return error_response('No UPI payment record found for this order.', status=404)
+
+        if payment.status == 'paid' and action == 'approve':
+            return success_response(
+                {'payment': PaymentSerializer(payment).data}, 'Already verified.'
+            )
+
+        audit = {
+            'action':      action,
+            'verified_by': request.user.email,
+            'verified_at': timezone.now().isoformat(),
+            'utr':         utr or payment.gateway_payment_id or '',
+        }
+
+        if action == 'approve':
+            payment.status = 'paid'
+            payment.paid_at = timezone.now()
+            if utr:
+                payment.gateway_payment_id = utr
+            payment.gateway_response = {**payment.gateway_response, **audit}
+            payment.save()
+
+            order.payment_status = 'paid'
+            order.payment_id     = utr or payment.gateway_payment_id or ''
+            order.paid_at        = timezone.now()
+            order.status         = 'confirmed'
+            order.save(update_fields=[
+                'payment_status', 'payment_id', 'paid_at', 'status', 'updated_at'
+            ])
+            msg = 'Payment approved and order confirmed.'
+
+        else:  # reject
+            payment.status = 'failed'
+            payment.gateway_response = {**payment.gateway_response, **audit}
+            payment.save(update_fields=['status', 'gateway_response', 'updated_at'])
+            msg = 'Payment rejected.'
+
+        return success_response(
+            {'payment': PaymentSerializer(payment).data, 'order_status': order.status},
+            msg,
+        )
 
 
 # ── Razorpay ──────────────────────────────────────────────────────────────────
@@ -282,10 +476,11 @@ class CreateRazorpayOrderView(APIView):
         )
         return success_response({
             'razorpay_order_id': rzp_order['id'],
-            'razorpay_key': settings.RAZORPAY_KEY,
-            'amount': amount_paise, 'currency': 'INR',
-            'order_number': order.order_number,
-            'payment_id': payment.id,
+            'razorpay_key':      settings.RAZORPAY_KEY,
+            'amount':            amount_paise,
+            'currency':          'INR',
+            'order_number':      order.order_number,
+            'payment_id':        payment.id,
         })
 
 
@@ -293,7 +488,7 @@ class VerifyPaymentView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        razorpay_order_id  = request.data.get('razorpay_order_id')
+        razorpay_order_id   = request.data.get('razorpay_order_id')
         razorpay_payment_id = request.data.get('razorpay_payment_id')
         razorpay_signature  = request.data.get('razorpay_signature')
 
@@ -310,24 +505,30 @@ class VerifyPaymentView(APIView):
             return error_response('Payment verification failed. Invalid signature.', status=400)
 
         try:
-            payment = Payment.objects.get(gateway_order_id=razorpay_order_id, user=request.user)
+            payment = Payment.objects.get(
+                gateway_order_id=razorpay_order_id, user=request.user
+            )
         except Payment.DoesNotExist:
             return error_response('Payment record not found.', status=404)
 
         payment.gateway_payment_id = razorpay_payment_id
-        payment.status = 'paid'
-        payment.paid_at = timezone.now()
+        payment.status   = 'paid'
+        payment.paid_at  = timezone.now()
         payment.gateway_response = request.data
         payment.save()
 
         if payment.order:
             payment.order.payment_status = 'paid'
-            payment.order.payment_id = razorpay_payment_id
-            payment.order.paid_at = timezone.now()
-            payment.order.status = 'confirmed'
-            payment.order.save(update_fields=['payment_status', 'payment_id', 'paid_at', 'status', 'updated_at'])
+            payment.order.payment_id     = razorpay_payment_id
+            payment.order.paid_at        = timezone.now()
+            payment.order.status         = 'confirmed'
+            payment.order.save(update_fields=[
+                'payment_status', 'payment_id', 'paid_at', 'status', 'updated_at'
+            ])
 
-        return success_response({'payment': PaymentSerializer(payment).data}, 'Payment verified successfully.')
+        return success_response(
+            {'payment': PaymentSerializer(payment).data}, 'Payment verified successfully.'
+        )
 
 
 class PaymentHistoryView(APIView):
@@ -336,328 +537,3 @@ class PaymentHistoryView(APIView):
     def get(self, request):
         payments = Payment.objects.filter(user=request.user)
         return success_response({'payments': PaymentSerializer(payments, many=True).data})
-
-
-# ── YouPI-PG ──────────────────────────────────────────────────────────────────
-
-class YoupiConfigView(APIView):
-    """
-    GET  — returns current YouPI UPI VPA configuration (admin only).
-    POST — adds/updates a UPI VPA via YouPI admin API (admin only).
-    """
-    permission_classes = [IsAuthenticated, IsAdminOrStaff]
-
-    def get(self, request):
-        youpi_api_url = getattr(settings, 'YOUPI_API_URL', 'http://localhost:6100')
-        try:
-            resp = requests.get(
-                f"{youpi_api_url}/api/v1/admin/upi-accounts",
-                headers=_youpi_admin_headers(),
-                timeout=10,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            return success_response({'accounts': data.get('accounts', [])})
-        except Exception as e:
-            return error_response(f'Could not reach YouPI: {str(e)}', status=502)
-
-    def post(self, request):
-        upi_id    = request.data.get('upi_id', '').strip()
-        payee_name = request.data.get('payee_name', 'KhadiCraft by Goldy').strip()
-
-        if not upi_id:
-            return error_response('upi_id is required.', status=400)
-
-        youpi_api_url = getattr(settings, 'YOUPI_API_URL', 'http://localhost:6100')
-
-        # Add the new VPA
-        try:
-            resp = requests.post(
-                f"{youpi_api_url}/api/v1/admin/upi-accounts",
-                headers=_youpi_admin_headers(),
-                json={'upiId': upi_id, 'payeeName': payee_name, 'isActive': True},
-                timeout=10,
-            )
-            if resp.status_code not in (200, 201):
-                return error_response(resp.json().get('error', 'Failed to add UPI ID.'), status=resp.status_code)
-            account = resp.json().get('account', {})
-        except Exception as e:
-            return error_response(f'Could not reach YouPI: {str(e)}', status=502)
-
-        # Activate it
-        try:
-            requests.post(
-                f"{youpi_api_url}/api/v1/admin/upi-accounts/{account.get('id')}/activate",
-                headers=_youpi_admin_headers(),
-                timeout=10,
-            )
-        except Exception:
-            pass
-
-        return success_response({'account': account}, 'UPI ID configured successfully.')
-
-
-class CreateYoupiSessionView(APIView):
-    """
-    Server-side session creation for YouPI-PG MANUAL_UPI flow.
-    The YOUPI_MERCHANT_API_KEY is never sent to the browser — this view
-    calls YouPI server-to-server and returns only the checkout URL.
-    """
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request):
-        order_id = request.data.get('order_id')
-        try:
-            order = Order.objects.get(id=order_id, user=request.user, deleted_at__isnull=True)
-        except Order.DoesNotExist:
-            return error_response('Order not found.', status=404)
-
-        youpi_api_url = getattr(settings, 'YOUPI_API_URL', '')
-        merchant_key  = getattr(settings, 'YOUPI_MERCHANT_API_KEY', '')
-        merchant_id   = getattr(settings, 'YOUPI_MERCHANT_ID', '')
-        return_url    = getattr(settings, 'CUSTOMER_RETURN_URL', 'http://localhost:3000')
-
-        if not youpi_api_url or not merchant_key:
-            return error_response('YouPI-PG is not configured on this server.', status=503)
-
-        # Idempotency key: stable per order so retries reuse the same session
-        idempotency_key = f"kc-{order.order_number}"
-
-        try:
-            resp = requests.post(
-                f"{youpi_api_url}/api/v1/payments",
-                headers={
-                    'Content-Type':   'application/json',
-                    'X-Merchant-Key': merchant_key,
-                    'X-Merchant-Id':  merchant_id,
-                    'Idempotency-Key': idempotency_key,
-                },
-                json={
-                    'orderId':   str(order.order_number),
-                    'amount':    str(order.total),
-                    'currency':  'INR',
-                    'method':    'MANUAL_UPI',
-                    'returnUrl': f"{return_url}/order-pending/{order.order_number}",
-                    'customer': {
-                        'name':  getattr(request.user, 'name', '') or request.user.email,
-                        'email': request.user.email,
-                    },
-                },
-                timeout=10,
-            )
-        except requests.exceptions.ConnectionError:
-            return error_response('YouPI payment service is offline. Please try again later.', status=503)
-        except Exception as e:
-            return error_response(f'YouPI gateway error: {str(e)}', status=502)
-
-        if not resp.ok:
-            err = resp.json() if resp.content else {}
-            msg = err.get('error') or err.get('message') or f'YouPI error {resp.status_code}'
-            return error_response(msg, status=502)
-
-        data        = resp.json()
-        checkout_url = data.get('checkoutUrl') or data.get('checkout_url')
-        session_id   = data.get('paymentId') or data.get('sessionId') or data.get('id')
-
-        if not checkout_url:
-            return error_response('YouPI did not return a checkout URL.', status=502)
-
-        # Create / update pending Payment record (idempotent)
-        Payment.objects.update_or_create(
-            payment_reference=idempotency_key,
-            defaults={
-                'order':          order,
-                'user':           request.user,
-                'payment_method': 'youpi_upi',
-                'amount':         order.total,
-                'gateway_order_id': session_id or idempotency_key,
-                'status':         'pending',
-            }
-        )
-
-        return success_response({
-            'checkout_url': checkout_url,
-            'session_id':   session_id,
-            'order_number': order.order_number,
-        })
-
-
-class YoupiPaymentStatusView(APIView):
-    """
-    Poll YouPI for the current status of a payment session.
-    Returns the live status so the frontend can show pending/confirmed.
-    """
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, session_id):
-        youpi_api_url = getattr(settings, 'YOUPI_API_URL', '')
-        if not youpi_api_url:
-            return error_response('YouPI not configured.', status=503)
-
-        try:
-            resp = requests.get(
-                f"{youpi_api_url}/api/v1/payments/{session_id}",
-                headers=_youpi_merchant_headers(),
-                timeout=10,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-        except Exception as e:
-            return error_response(f'Could not fetch payment status: {str(e)}', status=502)
-
-        # Also return our local payment record status
-        payment = Payment.objects.filter(gateway_order_id=session_id).first()
-        local_status = payment.status if payment else 'pending'
-
-        return success_response({
-            'gateway_status': data.get('status'),
-            'local_status':   local_status,
-            'amount':         data.get('amount'),
-            'utr':            data.get('utr'),
-            'completed_at':   data.get('completedAt'),
-        })
-
-
-@method_decorator(csrf_exempt, name='dispatch')
-class YoupiWebhookView(APIView):
-    """
-    Receives signed webhook events from YouPI-PG.
-    Security: HMAC-SHA256 on raw body + delivery-ID deduplication.
-    Only confirms orders on RECONCILED (admin-verified bank statement match).
-    """
-    permission_classes = [AllowAny]
-
-    def post(self, request):
-        raw_body    = request.body
-        signature   = request.headers.get('X-Gateway-Signature', '')
-        delivery_id = request.headers.get('X-Gateway-Delivery-Id', '')
-
-        # 1. Verify HMAC-SHA256
-        webhook_secret = getattr(settings, 'YOUPI_WEBHOOK_SECRET', '')
-        if not webhook_secret:
-            return error_response('Webhook secret not configured.', status=500)
-
-        expected_sig = 'sha256=' + hmac.new(
-            webhook_secret.encode('utf-8'), raw_body, hashlib.sha256,
-        ).hexdigest()
-
-        if not hmac.compare_digest(signature, expected_sig):
-            return error_response('Invalid signature.', status=401)
-
-        # 2. Deduplicate
-        if delivery_id:
-            _, created = WebhookDelivery.objects.get_or_create(
-                delivery_id=delivery_id, defaults={'source': 'youpi'},
-            )
-            if not created:
-                return success_response({}, 'Already processed.')
-
-        # 3. Parse
-        try:
-            payload = json.loads(raw_body.decode('utf-8'))
-        except json.JSONDecodeError:
-            return error_response('Invalid JSON payload.', status=400)
-
-        event              = payload.get('event', '')
-        order_number       = payload.get('orderId', '')
-        amount             = payload.get('amount', '')
-        utr                = payload.get('utr', '')
-        settlement_state   = payload.get('settlementState', '')
-        gateway_payment_id = payload.get('paymentId') or payload.get('sessionId', '')
-
-        # 4. Handle
-        try:
-            order = Order.objects.get(order_number=order_number)
-        except Order.DoesNotExist:
-            return success_response({}, 'Order not found — acknowledged.')
-
-        payment = Payment.objects.filter(
-            order=order, payment_method='youpi_upi'
-        ).order_by('-created_at').first()
-
-        if event == 'MANUAL_REVIEW':
-            # Customer submitted UTR — record it, keep order pending
-            if payment:
-                payment.gateway_payment_id = gateway_payment_id or utr
-                payment.gateway_response = payload
-                payment.save(update_fields=['gateway_payment_id', 'gateway_response', 'updated_at'])
-
-        elif event == 'RECONCILED' and settlement_state == 'RECONCILED':
-            # Admin reconciled via bank statement — safe to fulfil
-            if payment and str(order.total) == str(amount):
-                payment.status = 'paid'
-                payment.paid_at = timezone.now()
-                payment.gateway_payment_id = gateway_payment_id or utr
-                payment.gateway_response = payload
-                payment.save()
-
-                order.payment_status = 'paid'
-                order.payment_id = gateway_payment_id or utr
-                order.paid_at = timezone.now()
-                order.status = 'confirmed'
-                order.save(update_fields=['payment_status', 'payment_id', 'paid_at', 'status', 'updated_at'])
-
-        elif event in ('FAILED', 'EXPIRED', 'CANCELLED'):
-            if payment and payment.status == 'pending':
-                payment.status = 'failed'
-                payment.gateway_response = payload
-                payment.save(update_fields=['status', 'gateway_response', 'updated_at'])
-
-        return success_response({'event': event}, 'Webhook received.')
-
-
-# ── Admin: manual payment verification ────────────────────────────────────────
-
-class AdminVerifyYoupiPaymentView(APIView):
-    """
-    Merchant manually verifies a YouPI UPI payment after checking bank records.
-    POST { order_number, utr } — marks payment paid and order confirmed.
-    """
-    permission_classes = [IsAuthenticated, IsAdminOrStaff]
-
-    def post(self, request):
-        order_number = request.data.get('order_number')
-        utr          = request.data.get('utr', '').strip()
-
-        if not order_number:
-            return error_response('order_number is required.', status=400)
-
-        try:
-            order = Order.objects.get(order_number=order_number)
-        except Order.DoesNotExist:
-            return error_response('Order not found.', status=404)
-
-        payment = Payment.objects.filter(
-            order=order, payment_method='youpi_upi'
-        ).order_by('-created_at').first()
-
-        if not payment:
-            return error_response('No YouPI payment record found for this order.', status=404)
-
-        if payment.status == 'paid':
-            return success_response({'payment': PaymentSerializer(payment).data}, 'Already verified.')
-
-        # Mark payment verified
-        payment.status = 'paid'
-        payment.paid_at = timezone.now()
-        if utr:
-            payment.gateway_payment_id = utr
-        payment.gateway_response = {
-            **payment.gateway_response,
-            'manually_verified_by': request.user.email,
-            'manually_verified_at': timezone.now().isoformat(),
-            'utr': utr,
-        }
-        payment.save()
-
-        # Confirm the order
-        order.payment_status = 'paid'
-        order.payment_id = utr or payment.gateway_payment_id or ''
-        order.paid_at = timezone.now()
-        order.status = 'confirmed'
-        order.save(update_fields=['payment_status', 'payment_id', 'paid_at', 'status', 'updated_at'])
-
-        return success_response(
-            {'payment': PaymentSerializer(payment).data, 'order_status': order.status},
-            'Payment verified and order confirmed.'
-        )

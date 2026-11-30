@@ -60,6 +60,7 @@ import AdminReports    from './pages/admin/Reports';
 import AdminSettings   from './pages/admin/Settings';
 import AdminBanners    from './pages/admin/Banners';
 import AdminUpiConfig  from './pages/admin/UpiConfig';
+import AdminUpiPayments from './pages/admin/UpiPayments';
 
 // Tailor Pages
 import TailorDashboard from './pages/tailor/Dashboard';
@@ -155,6 +156,7 @@ export default function App() {
           <Route path="settings"              element={<AdminSettings />} />
           <Route path="banners"               element={<AdminBanners />} />
           <Route path="upi-config"            element={<AdminUpiConfig />} />
+          <Route path="upi-payments"          element={<AdminUpiPayments />} />
         </Route>
 
         {/* ── TAILOR ── */}

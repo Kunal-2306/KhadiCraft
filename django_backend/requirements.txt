@@ -14,5 +14,6 @@ whitenoise==6.7.0
 dj-database-url==2.2.0
 django-storages[s3]==1.14.4
 boto3==1.35.0
+qrcode[pil]==7.4.2
 sib-api-v3-sdk==7.6.0
 requests==2.32.3

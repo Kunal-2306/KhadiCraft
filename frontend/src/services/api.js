@@ -170,18 +170,17 @@ export const paymentAPI = {
 
 // ── YOUPI-PG ────────────────────────────────────────────────
 export const youpiAPI = {
-  createSession:    (d)  => api.post('/payments/youpi/create-session', d),
-  getStatus:        (id) => api.get(`/payments/youpi/status/${id}`),
-  // Checkout email OTP
+  // Checkout email OTP (Brevo — unchanged)
   sendCheckoutOtp:  ()   => api.post('/payments/checkout-otp/send', {}),
   verifyCheckoutOtp:(d)  => api.post('/payments/checkout-otp/verify', d),
-  // QR proxy & UTR submission
-  getQr:            (sid) => api.get(`/payments/youpi/qr/${sid}`, { responseType: 'arraybuffer' }),
-  submitUtr:        (d)  => api.post('/payments/youpi/submit-utr', d),
-  // Admin only
-  getConfig:        ()   => api.get('/payments/youpi/config'),
-  setUpiId:         (d)  => api.post('/payments/youpi/config', d),
-  adminVerify:      (d)  => api.post('/payments/youpi/admin-verify', d),
+  // Direct UPI (no YOUPI server)
+  createSession:    (d)  => api.post('/payments/upi/create-session', d),
+  submitUtr:        (d)  => api.post('/payments/upi/submit-utr', d),
+  // Admin
+  getConfig:        ()   => api.get('/payments/upi/config'),
+  setUpiId:         (d)  => api.post('/payments/upi/config', d),
+  getPending:       (p)  => api.get('/payments/upi/pending', { params: p }),
+  adminVerify:      (d)  => api.post('/payments/upi/verify', d),
 };
 
 // ── WHOLESALE ───────────────────────────────────────────────
