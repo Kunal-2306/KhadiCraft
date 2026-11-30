@@ -43,3 +43,5 @@ youpi-pg/YouPI-PG-main/assets/*.mov
 .env.docker
 # Allow example templates anywhere
 !*.env.example
+# Allow frontend production env (no secrets — only public URLs/keys)
+!frontend/.env.production
