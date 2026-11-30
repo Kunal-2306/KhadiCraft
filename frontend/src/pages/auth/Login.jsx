@@ -40,76 +40,46 @@ export default function Login() {
 
   const handleGoogleLogin = () => {
     if (!GOOGLE_CLIENT_ID) {
-      toast.error('Google login is not configured yet. Please set VITE_GOOGLE_CLIENT_ID in your .env file.');
+      toast.error('Google login is not configured. Please set VITE_GOOGLE_CLIENT_ID.');
+      return;
+    }
+
+    if (!window.google?.accounts?.oauth2) {
+      toast.error('Google sign-in script not loaded. Please refresh and try again.');
       return;
     }
 
     setGoogleLoading(true);
 
-    const params = new URLSearchParams({
-      client_id:     GOOGLE_CLIENT_ID,
-      redirect_uri:  window.location.origin + '/auth/google/callback',
-      response_type: 'token',
-      scope:         'openid email profile',
-      prompt:        'select_account',
+    // Use Google Identity Services token client (modern, non-deprecated flow)
+    const client = window.google.accounts.oauth2.initTokenClient({
+      client_id: GOOGLE_CLIENT_ID,
+      scope: 'openid email profile',
+      callback: async (tokenResponse) => {
+        if (tokenResponse.error) {
+          setGoogleLoading(false);
+          toast.error('Google sign-in was cancelled or failed.');
+          return;
+        }
+        try {
+          const data = await googleLogin({ access_token: tokenResponse.access_token });
+          toast.success(`Welcome, ${data.user.name}!`);
+          if (data.user.role === 'admin' || data.user.role === 'staff') navigate('/admin');
+          else if (data.user.role === 'tailor') navigate('/tailor');
+          else navigate(from);
+        } catch (err) {
+          toast.error(err.message || 'Google sign-in failed.');
+        } finally {
+          setGoogleLoading(false);
+        }
+      },
+      error_callback: () => {
+        setGoogleLoading(false);
+        toast.error('Google sign-in was cancelled.');
+      },
     });
 
-    const popupWidth  = 500;
-    const popupHeight = 600;
-    const left = window.screenX + (window.outerWidth  - popupWidth)  / 2;
-    const top  = window.screenY + (window.outerHeight - popupHeight) / 2;
-
-    const popup = window.open(
-      `https://accounts.google.com/o/oauth2/v2/auth?${params}`,
-      'google-login',
-      `width=${popupWidth},height=${popupHeight},left=${left},top=${top},scrollbars=yes`
-    );
-
-    if (!popup) {
-      setGoogleLoading(false);
-      toast.error('Popup blocked. Please allow popups for this site and try again.');
-      return;
-    }
-
-    // The callback page posts the token back via postMessage — much more reliable
-    // than polling popup.location.href which throws cross-origin errors.
-    const handleMessage = async (event) => {
-      if (event.origin !== window.location.origin) return;
-      if (!event.data || event.data.type !== 'GOOGLE_OAUTH_TOKEN') return;
-
-      window.removeEventListener('message', handleMessage);
-      clearInterval(closedTimer);
-
-      const access_token = event.data.access_token;
-      if (!access_token) {
-        setGoogleLoading(false);
-        toast.error('Google sign-in failed. No token received.');
-        return;
-      }
-
-      try {
-        const data = await googleLogin(access_token);
-        toast.success(`Welcome, ${data.user.name}!`);
-        if (data.user.role === 'admin' || data.user.role === 'staff') navigate('/admin');
-        else if (data.user.role === 'tailor') navigate('/tailor');
-        else navigate(from);
-      } catch (err) {
-        toast.error(err.message || 'Google sign-in failed.');
-      } finally {
-        setGoogleLoading(false);
-      }
-    };
-
-    window.addEventListener('message', handleMessage);
-
-    // Fallback: if the user closes the popup without signing in, stop loading
-    const closedTimer = setInterval(() => {
-      if (popup.closed) {
-        clearInterval(closedTimer);
-        window.removeEventListener('message', handleMessage);
-        setGoogleLoading(false);
-      }
-    }, 500);
+    client.requestAccessToken({ prompt: 'select_account' });
   };
 
   return (
