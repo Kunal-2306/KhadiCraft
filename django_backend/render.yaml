@@ -19,8 +19,6 @@ services:
       # Render injects RENDER_EXTERNAL_HOSTNAME — settings.py adds it to ALLOWED_HOSTS automatically
       - key: ALLOWED_HOSTS
         value: ".onrender.com,localhost"
-      # ── REQUIRED: set this to your actual Vercel frontend URL ──────────────
-      # Example: "https://khadi-craft-seven.vercel.app,http://localhost:3000"
       - key: CORS_ALLOWED_ORIGINS
         value: "https://khadi-craft-seven.vercel.app,http://localhost:3000"
       # ── REQUIRED: set this to your actual frontend URL ─────────────────────
