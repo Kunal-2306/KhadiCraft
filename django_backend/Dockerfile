@@ -34,7 +34,7 @@ RUN mkdir -p /app/media
 # We run migrate + createcachetable before starting gunicorn.
 CMD sh -c "\
   python manage.py migrate --no-input && \
-  python manage.py createcachetable --no-input && \
+  python manage.py createcachetable && \
   gunicorn khadicraft.wsgi:application \
     --bind 0.0.0.0:${PORT:-8000} \
     --workers 2 \

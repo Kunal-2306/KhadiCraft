@@ -6,7 +6,7 @@ services:
     # collectstatic runs here at build time (not at startup)
     buildCommand: pip install -r requirements.txt && python manage.py collectstatic --no-input
     # migrate + createcachetable run at startup; gunicorn serves
-    startCommand: python manage.py migrate --no-input && python manage.py createcachetable --no-input && gunicorn khadicraft.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+    startCommand: python manage.py migrate --no-input && python manage.py createcachetable && gunicorn khadicraft.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120
     envVars:
       - key: DEBUG
         value: "False"
