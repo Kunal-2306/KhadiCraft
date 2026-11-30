@@ -85,19 +85,24 @@ WSGI_APPLICATION = 'khadicraft.wsgi.application'
 # ── Database ──────────────────────────────────────────────────
 DATABASE_URL = os.getenv('DATABASE_URL', '').strip().strip('"').strip("'")
 if DATABASE_URL:
-    db_config = dj_database_url.parse(DATABASE_URL, conn_max_age=600, ssl_require=True)
-    if not db_config.get('NAME'):
-        fallback_name = os.getenv('DB_NAME', '').strip()
-        if fallback_name:
-            db_config['NAME'] = fallback_name
-        else:
-            from django.core.exceptions import ImproperlyConfigured
-            raise ImproperlyConfigured(
-                "DATABASE_URL is missing a database name (e.g. "
-                "postgresql://user:password@host:5432/khadicraft_db). "
-                "Check your Render DATABASE_URL environment variable."
-            )
-    DATABASES = {'default': db_config}
+    try:
+        db_config = dj_database_url.parse(DATABASE_URL, conn_max_age=600, ssl_require=True)
+        if not db_config.get('NAME'):
+            raise ValueError("DATABASE_URL parsed but NAME is empty — URL may be malformed.")
+        DATABASES = {'default': db_config}
+    except Exception as _db_err:
+        import warnings
+        warnings.warn(
+            f"DATABASE_URL is set but could not be parsed ({_db_err}). "
+            "Falling back to SQLite. Set a valid DATABASE_URL in Render → Environment.",
+            stacklevel=2,
+        )
+        DATABASES = {
+            'default': {
+                'ENGINE': 'django.db.backends.sqlite3',
+                'NAME': BASE_DIR / 'khadicraft_db.sqlite3',
+            }
+        }
 else:
     db_engine = os.getenv('DB_ENGINE', '').strip() or 'django.db.backends.sqlite3'
     if db_engine == 'django.db.backends.sqlite3':
