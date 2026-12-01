@@ -51,3 +51,44 @@ class WebhookDelivery(models.Model):
 
     def __str__(self):
         return f"WebhookDelivery {self.delivery_id} ({self.source})"
+
+
+class RazorpayQRCode(models.Model):
+    """Stores Razorpay Dynamic QR Code sessions and links them to Orders and Payments."""
+    STATUS_CHOICES = [
+        ('active', 'Active'),
+        ('paid', 'Paid'),
+        ('expired', 'Expired'),
+        ('cancelled', 'Cancelled'),
+        ('closed', 'Closed'),
+        ('failed', 'Failed'),
+    ]
+
+    order = models.ForeignKey(
+        'orders.Order', on_delete=models.CASCADE, related_name='razorpay_qrs'
+    )
+    payment = models.OneToOneField(
+        Payment, null=True, blank=True, on_delete=models.SET_NULL, related_name='razorpay_qr'
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='razorpay_qrs'
+    )
+    qr_id = models.CharField(max_length=200, unique=True)
+    payment_amount = models.BigIntegerField(help_text='Amount in paise (INR * 100)')
+    currency = models.CharField(max_length=10, default='INR')
+    image_url = models.TextField(blank=True, default='')
+    status = models.CharField(max_length=30, choices=STATUS_CHOICES, default='active')
+    close_by = models.DateTimeField(null=True, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    razorpay_payment_id = models.CharField(max_length=200, blank=True, null=True)
+    failure_reason = models.TextField(blank=True, default='')
+    raw_response = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'razorpay_qr_codes'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"RazorpayQR {self.qr_id} ({self.status})"

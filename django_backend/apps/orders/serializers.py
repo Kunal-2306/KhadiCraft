@@ -22,7 +22,7 @@ class OrderItemCreateSerializer(serializers.Serializer):
 class OrderCreateSerializer(serializers.Serializer):
     shipping_address_id = serializers.IntegerField()
     payment_method = serializers.ChoiceField(
-        choices=['cod', 'online', 'upi', 'bank_transfer', 'razorpay', 'youpi_upi']
+        choices=['cod', 'online', 'upi', 'bank_transfer', 'razorpay', 'razorpay_qr', 'youpi_upi']
     )
     notes = serializers.CharField(required=False, allow_blank=True)
     items = OrderItemCreateSerializer(many=True, min_length=1)

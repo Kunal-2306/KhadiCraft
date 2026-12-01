@@ -27,7 +27,13 @@ function formatCurrency(val) {
 
 function paymentLabel(method) {
   if (!method) return '—';
-  const map = { cod: 'Cash on Delivery 💵', upi: 'UPI / QR Code 📱', online: 'Card / Net Banking 💳' };
+  const map = {
+    cod: 'Cash on Delivery 💵',
+    upi: 'UPI / QR Code 📱',
+    razorpay_qr: 'Razorpay UPI QR 📱',
+    razorpay: 'Razorpay Online 💳',
+    online: 'Card / Net Banking 💳',
+  };
   return map[method.toLowerCase()] ?? (method.charAt(0).toUpperCase() + method.slice(1));
 }
 

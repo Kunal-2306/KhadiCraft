@@ -26,6 +26,7 @@ class Order(models.Model):
         ('upi', 'UPI'),
         ('bank_transfer', 'Bank Transfer'),
         ('razorpay', 'Razorpay'),
+        ('razorpay_qr', 'Razorpay QR Code'),
         ('youpi_upi', 'UPI Direct (YouPI)'),
         ('upi_direct', 'UPI Direct'),
     ]

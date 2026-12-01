@@ -235,8 +235,13 @@ EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'KhadiCraft <noreply@khadicraft.com>')
 
 # ── Razorpay ───────────────────────────────────────────────────
-RAZORPAY_KEY = os.getenv('RAZORPAY_KEY', '')
-RAZORPAY_SECRET = os.getenv('RAZORPAY_SECRET', '')
+RAZORPAY_KEY_ID = os.getenv('RAZORPAY_KEY_ID') or os.getenv('RAZORPAY_KEY', '')
+RAZORPAY_KEY_SECRET = os.getenv('RAZORPAY_KEY_SECRET') or os.getenv('RAZORPAY_SECRET', '')
+RAZORPAY_WEBHOOK_SECRET = os.getenv('RAZORPAY_WEBHOOK_SECRET', '')
+RAZORPAY_QR_EXPIRY_MINUTES = int(os.getenv('RAZORPAY_QR_EXPIRY_MINUTES', '15'))
+# Legacy aliases for backwards compatibility
+RAZORPAY_KEY = RAZORPAY_KEY_ID
+RAZORPAY_SECRET = RAZORPAY_KEY_SECRET
 
 # ── Brevo (transactional email OTP) ───────────────────────────
 # Get free API key from https://app.brevo.com/settings/keys/api

@@ -4,9 +4,11 @@ import { profileAPI, orderAPI, paymentAPI, youpiAPI } from '../services/api';
 import { useCartStore } from '../context/cartStore';
 import { useAuthStore } from '../context/authStore';
 import { getImageUrl } from '../utils/imageUrl';
+import RazorpayQRPaymentModal from '../components/ui/RazorpayQRPaymentModal';
 import toast from 'react-hot-toast';
 
-const RAZORPAY_KEY = import.meta.env.VITE_RAZORPAY_KEY || 'rzp_test_RuNrgdCHsyUsJ8';
+const RAZORPAY_KEY = import.meta.env.VITE_RAZORPAY_KEY_ID || import.meta.env.VITE_RAZORPAY_KEY || 'rzp_test_RuNrgdCHsyUsJ8';
+const QR_SESSION_STORAGE_KEY = 'kc_active_rzp_qr';
 const ADDR_EMPTY = { full_name:'', phone:'', address_line1:'', address_line2:'', city:'', state:'', pincode:'', is_default:false };
 const inp = { width:'100%', padding:'9px 12px', border:'1.5px solid #e5e7eb', borderRadius:'8px', fontSize:'0.85rem', outline:'none', fontFamily:'inherit', boxSizing:'border-box' };
 const lbl = { fontSize:'0.78rem', fontWeight:500, color:'#374151', display:'block', marginBottom:'5px' };
@@ -46,6 +48,7 @@ export default function Checkout() {
   const [youpiQrUrl,   setYoupiQrUrl]   = useState('');
   const [otpCooldown,  setOtpCooldown]  = useState(0);
   const [youpiLoading, setYoupiLoading] = useState(false);
+  const [qrSession,    setQrSession]    = useState(null);
   const navigate = useNavigate();
 
   const loadAddresses = () => {
@@ -59,6 +62,32 @@ export default function Checkout() {
   };
 
   useEffect(() => { loadAddresses(); }, []);
+
+  // Restore active Razorpay QR session if customer refreshed checkout page
+  useEffect(() => {
+    const saved = sessionStorage.getItem(QR_SESSION_STORAGE_KEY);
+    if (!saved) return;
+    try {
+      const parsed = JSON.parse(saved);
+      if (!parsed?.qr_id) return;
+      paymentAPI.checkQrStatus(parsed.qr_id).then((res) => {
+        const data = res.data.data?.data ?? res.data.data ?? res.data;
+        if (data.status === 'paid' && data.payment_status === 'paid') {
+          sessionStorage.removeItem(QR_SESSION_STORAGE_KEY);
+          clearCart();
+          navigate(`/order-success/${data.order_number}`);
+        } else if (data.status === 'active') {
+          setQrSession(data);
+        } else {
+          sessionStorage.removeItem(QR_SESSION_STORAGE_KEY);
+        }
+      }).catch(() => {
+        sessionStorage.removeItem(QR_SESSION_STORAGE_KEY);
+      });
+    } catch {
+      sessionStorage.removeItem(QR_SESSION_STORAGE_KEY);
+    }
+  }, []);
 
   /* ── Save new address inline ── */
   const handleSaveAddress = async () => {
@@ -92,10 +121,47 @@ export default function Checkout() {
   const handlePlaceOrder = async () => {
     if (!selAddr) { toast.error('Select a delivery address'); return; }
     if (!items.length) { toast.error('Your cart is empty'); return; }
-    if (payment === 'youpi') {
+    if (payment === 'razorpay_qr') {
+      await handleRazorpayQRFlow();
+    } else if (payment === 'youpi') {
       await handleYoupiFlow();
     } else {
       await placeCodOrder();
+    }
+  };
+
+  /* ── Razorpay Dynamic QR Code ── */
+  const handleRazorpayQRFlow = async () => {
+    setPlacing(true);
+    let order;
+    try {
+      const res = await orderAPI.place({
+        items: items.map(i => ({ product_id: i.product.id, variant_id: i.variant?.id || null, quantity: i.quantity })),
+        payment_method: 'razorpay_qr',
+        shipping_address_id: selAddr,
+      });
+      order = res.data.data?.data ?? res.data.data;
+    } catch (err) {
+      const errors = err.response?.data?.errors;
+      if (errors) Object.values(errors).forEach(e => toast.error(Array.isArray(e) ? e[0] : e));
+      else toast.error(err.response?.data?.message || 'Failed to create order');
+      setPlacing(false);
+      return;
+    }
+
+    try {
+      const qrRes = await paymentAPI.createQr({ order_id: order.id });
+      const data = qrRes.data.data?.data ?? qrRes.data.data ?? qrRes.data;
+      sessionStorage.setItem(QR_SESSION_STORAGE_KEY, JSON.stringify({
+        qr_id: data.qr_id,
+        order_id: data.order_id,
+        order_number: data.order_number,
+      }));
+      setQrSession(data);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to generate Razorpay QR code.');
+    } finally {
+      setPlacing(false);
     }
   };
 
@@ -392,13 +458,50 @@ export default function Checkout() {
             <div style={{ background:'#fff', borderRadius:'10px', padding:'24px', border:'1px solid #f0ece4' }}>
               <h3 style={{ fontFamily:'Georgia,serif', fontSize:'1.1rem', marginBottom:'20px' }}>Payment Method</h3>
 
-              <div style={{ display:'flex', gap:'14px', padding:'18px', border:'2px solid #1B4332', borderRadius:'8px', background:'#f0fdf4', alignItems:'center', marginBottom:'24px' }}>
-                <span style={{ fontSize:'1.5rem' }}>💵</span>
-                <div>
-                  <div style={{ fontWeight:600, fontSize:'0.9rem', color:'#1B4332' }}>Cash on Delivery</div>
-                  <div style={{ fontSize:'0.78rem', color:'#6b7280', marginTop:'2px' }}>Pay when your order arrives at your doorstep</div>
-                </div>
-                <span style={{ marginLeft:'auto', fontSize:'0.72rem', background:'#dcfce7', color:'#166534', padding:'3px 10px', borderRadius:'20px', fontWeight:700 }}>SELECTED</span>
+              <div style={{ display:'grid', gap:'12px', marginBottom:'24px' }}>
+                <label
+                  onClick={() => setPayment('razorpay_qr')}
+                  style={{
+                    display:'flex', gap:'14px', padding:'18px',
+                    border:`2px solid ${payment==='razorpay_qr' ? '#1B4332' : '#e5e7eb'}`,
+                    borderRadius:'8px',
+                    background: payment==='razorpay_qr' ? '#f0fdf4' : '#fff',
+                    alignItems:'center', cursor:'pointer', transition:'all .2s',
+                  }}
+                >
+                  <input type="radio" name="payment_method" checked={payment==='razorpay_qr'} onChange={() => setPayment('razorpay_qr')} style={{ accentColor:'#1B4332' }} />
+                  <span style={{ fontSize:'1.5rem' }}>📱</span>
+                  <div>
+                    <div style={{ fontWeight:600, fontSize:'0.9rem', color:'#1B4332' }}>Razorpay QR Payment (UPI)</div>
+                    <div style={{ fontSize:'0.78rem', color:'#6b7280', marginTop:'2px' }}>
+                      Scan &amp; pay instantly with Google Pay, PhonePe, Paytm or any UPI app
+                    </div>
+                  </div>
+                  {payment==='razorpay_qr' && (
+                    <span style={{ marginLeft:'auto', fontSize:'0.72rem', background:'#dcfce7', color:'#166534', padding:'3px 10px', borderRadius:'20px', fontWeight:700 }}>SELECTED</span>
+                  )}
+                </label>
+
+                <label
+                  onClick={() => setPayment('cod')}
+                  style={{
+                    display:'flex', gap:'14px', padding:'18px',
+                    border:`2px solid ${payment==='cod' ? '#1B4332' : '#e5e7eb'}`,
+                    borderRadius:'8px',
+                    background: payment==='cod' ? '#f0fdf4' : '#fff',
+                    alignItems:'center', cursor:'pointer', transition:'all .2s',
+                  }}
+                >
+                  <input type="radio" name="payment_method" checked={payment==='cod'} onChange={() => setPayment('cod')} style={{ accentColor:'#1B4332' }} />
+                  <span style={{ fontSize:'1.5rem' }}>💵</span>
+                  <div>
+                    <div style={{ fontWeight:600, fontSize:'0.9rem', color:'#1B4332' }}>Cash on Delivery</div>
+                    <div style={{ fontSize:'0.78rem', color:'#6b7280', marginTop:'2px' }}>Pay when your order arrives at your doorstep</div>
+                  </div>
+                  {payment==='cod' && (
+                    <span style={{ marginLeft:'auto', fontSize:'0.72rem', background:'#dcfce7', color:'#166534', padding:'3px 10px', borderRadius:'20px', fontWeight:700 }}>SELECTED</span>
+                  )}
+                </label>
               </div>
 
               <div style={{ display:'flex', gap:'10px' }}>
@@ -420,7 +523,7 @@ export default function Checkout() {
                 <div style={{ fontSize:'0.88rem', fontWeight:600 }}>{selAddress?.full_name} · {selAddress?.phone}</div>
                 <div style={{ fontSize:'0.8rem', color:'#6b7280' }}>{selAddress?.address_line1}, {selAddress?.city}, {selAddress?.state} — {selAddress?.pincode}</div>
                 <div style={{ fontSize:'0.8rem', color:'#374151', marginTop:'4px' }}>
-                  Payment: <strong>Cash on Delivery</strong>
+                  Payment: <strong>{payment === 'razorpay_qr' ? 'Razorpay QR Payment (UPI)' : 'Cash on Delivery'}</strong>
                 </div>
               </div>
 
@@ -446,7 +549,7 @@ export default function Checkout() {
                 <button onClick={() => setStep(2)} style={{ padding:'12px 20px', border:'1px solid #e5e7eb', background:'#fff', borderRadius:'6px', cursor:'pointer', fontSize:'0.85rem' }}>← Back</button>
                 <button onClick={handlePlaceOrder} disabled={placing}
                   style={{ flex:1, padding:'13px', background:placing?'#4a7c63':'#1B4332', color:'#fff', border:'none', borderRadius:'6px', fontSize:'0.9rem', cursor:placing?'not-allowed':'pointer', fontWeight:600, transition:'all .2s' }}>
-                  {placing ? '⏳ Processing...' : `✅ Place Order · ₹${grandTotal.toLocaleString()}`}
+                  {placing ? '⏳ Processing...' : payment === 'razorpay_qr' ? `📱 Scan & Pay via UPI QR · ₹${grandTotal.toLocaleString()}` : `✅ Place Order · ₹${grandTotal.toLocaleString()}`}
                 </button>
               </div>
             </div>
@@ -625,6 +728,42 @@ export default function Checkout() {
 
           </div>
         </div>
+      )}
+      {/* ── Razorpay Dynamic QR Payment Modal ── */}
+      {qrSession && (
+        <RazorpayQRPaymentModal
+          session={qrSession}
+          onSuccess={(paidData) => {
+            sessionStorage.removeItem(QR_SESSION_STORAGE_KEY);
+            setQrSession(null);
+            clearCart();
+            toast.success('Payment verified! Order confirmed 🎉');
+            navigate(`/order-success/${paidData.order_number}`);
+          }}
+          onCancel={(cancelledData) => {
+            sessionStorage.removeItem(QR_SESSION_STORAGE_KEY);
+            setQrSession(null);
+            toast('Payment cancelled. Your order is saved in My Orders.', { icon: 'ℹ️' });
+            if (cancelledData?.order_number) {
+              navigate(`/account/orders/${cancelledData.order_number}`);
+            }
+          }}
+          onRegenerate={async (oldData) => {
+            try {
+              const qrRes = await paymentAPI.createQr({ order_number: oldData.order_number });
+              const data = qrRes.data.data?.data ?? qrRes.data.data ?? qrRes.data;
+              sessionStorage.setItem(QR_SESSION_STORAGE_KEY, JSON.stringify({
+                qr_id: data.qr_id,
+                order_id: data.order_id,
+                order_number: data.order_number,
+              }));
+              setQrSession(data);
+              toast.success('New QR code generated.');
+            } catch (err) {
+              toast.error(err.response?.data?.message || 'Could not regenerate QR code.');
+            }
+          }}
+        />
       )}
     </div>
   );

@@ -24,7 +24,15 @@ from apps.utils import (
 from apps.permissions import IsAdminOrStaff
 from apps.orders.models import Order
 from apps.settings.models import Setting
-from .models import Payment, WebhookDelivery
+from .models import Payment, RazorpayQRCode, WebhookDelivery
+from .razorpay_qr_service import (
+    RazorpayQRError,
+    close_qr_code,
+    create_dynamic_qr,
+    process_razorpay_webhook,
+    verify_and_sync_qr_status,
+    verify_webhook_signature,
+)
 
 
 # ── Checkout OTP cache-key helpers ────────────────────────────────────────────
@@ -537,3 +545,117 @@ class PaymentHistoryView(APIView):
     def get(self, request):
         payments = Payment.objects.filter(user=request.user)
         return success_response({'payments': PaymentSerializer(payments, many=True).data})
+
+
+# ── Razorpay Dynamic QR Code ──────────────────────────────────────────────────
+
+def _serialize_qr_response(qr_record: RazorpayQRCode) -> dict:
+    now = timezone.now()
+    expires_in = 0
+    if qr_record.close_by and qr_record.close_by > now:
+        expires_in = int((qr_record.close_by - now).total_seconds())
+    return {
+        'qr_id': qr_record.qr_id,
+        'image_url': qr_record.image_url,
+        'order_id': qr_record.order_id,
+        'order_number': qr_record.order.order_number,
+        'amount': float(qr_record.order.total),
+        'amount_paise': qr_record.payment_amount,
+        'currency': qr_record.currency,
+        'status': qr_record.status,
+        'payment_status': qr_record.order.payment_status,
+        'order_status': qr_record.order.status,
+        'close_by': qr_record.close_by.isoformat() if qr_record.close_by else None,
+        'expires_in_seconds': expires_in,
+        'razorpay_payment_id': qr_record.razorpay_payment_id,
+        'failure_reason': qr_record.failure_reason,
+    }
+
+
+class CreateRazorpayQRView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        order_id = request.data.get('order_id')
+        order_number = (request.data.get('order_number') or '').strip()
+
+        try:
+            if order_id:
+                order = Order.objects.get(id=order_id, user=request.user, deleted_at__isnull=True)
+            elif order_number:
+                order = Order.objects.get(order_number=order_number, user=request.user, deleted_at__isnull=True)
+            else:
+                return error_response('order_id or order_number is required.', status=400)
+        except Order.DoesNotExist:
+            return error_response('Order not found.', status=404)
+
+        try:
+            qr_record = create_dynamic_qr(order, request.user)
+        except RazorpayQRError as exc:
+            return error_response(exc.message, status=exc.status_code)
+
+        return success_response(_serialize_qr_response(qr_record), 'Razorpay QR code generated.')
+
+
+class RazorpayQRStatusView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, qr_id):
+        try:
+            qr_record = RazorpayQRCode.objects.select_related('order', 'payment').get(
+                qr_id=qr_id, user=request.user
+            )
+        except RazorpayQRCode.DoesNotExist:
+            return error_response('QR code session not found.', status=404)
+
+        try:
+            qr_record = verify_and_sync_qr_status(qr_record)
+        except RazorpayQRError as exc:
+            return error_response(exc.message, status=exc.status_code)
+
+        return success_response(_serialize_qr_response(qr_record))
+
+
+class CancelRazorpayQRView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        qr_id = (request.data.get('qr_id') or '').strip()
+        if not qr_id:
+            return error_response('qr_id is required.', status=400)
+
+        try:
+            qr_record = RazorpayQRCode.objects.select_related('order', 'payment').get(
+                qr_id=qr_id, user=request.user
+            )
+        except RazorpayQRCode.DoesNotExist:
+            return error_response('QR code session not found.', status=404)
+
+        try:
+            qr_record = close_qr_code(qr_record)
+        except RazorpayQRError as exc:
+            return error_response(exc.message, status=exc.status_code)
+
+        return success_response(_serialize_qr_response(qr_record), 'QR payment cancelled.')
+
+
+@method_decorator(csrf_exempt, name='dispatch')
+class RazorpayQRWebhookView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        signature = request.headers.get('X-Razorpay-Signature', '')
+        raw_body = request.body
+
+        if not verify_webhook_signature(raw_body, signature):
+            return error_response('Invalid Razorpay webhook signature.', status=400)
+
+        try:
+            payload = json.loads(raw_body.decode('utf-8'))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return error_response('Invalid JSON payload.', status=400)
+
+        event_id = request.headers.get('X-Razorpay-Event-Id') or None
+        result = process_razorpay_webhook(payload, event_id=event_id)
+        return success_response(result, 'Webhook processed.')

@@ -4,6 +4,11 @@ from .views import (
     CreateRazorpayOrderView,
     VerifyPaymentView,
     PaymentHistoryView,
+    # Razorpay Dynamic QR
+    CreateRazorpayQRView,
+    RazorpayQRStatusView,
+    CancelRazorpayQRView,
+    RazorpayQRWebhookView,
     # Checkout email OTP
     CheckoutOtpSendView,
     CheckoutOtpVerifyView,
@@ -20,6 +25,12 @@ urlpatterns = [
     path('payments/create-order',      CreateRazorpayOrderView.as_view(), name='payment-create'),
     path('payments/verify',            VerifyPaymentView.as_view(),       name='payment-verify'),
     path('payments/history',           PaymentHistoryView.as_view(),      name='payment-history'),
+
+    # Razorpay Dynamic QR Code
+    path('payments/razorpay-qr/create',          CreateRazorpayQRView.as_view(),  name='razorpay-qr-create'),
+    path('payments/razorpay-qr/status/<str:qr_id>', RazorpayQRStatusView.as_view(), name='razorpay-qr-status'),
+    path('payments/razorpay-qr/cancel',          CancelRazorpayQRView.as_view(),  name='razorpay-qr-cancel'),
+    path('payments/razorpay-qr/webhook',         RazorpayQRWebhookView.as_view(), name='razorpay-qr-webhook'),
 
     # Checkout email OTP (Brevo)
     path('payments/checkout-otp/send',   CheckoutOtpSendView.as_view(),   name='checkout-otp-send'),
