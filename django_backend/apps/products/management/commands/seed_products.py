@@ -27,6 +27,7 @@ VERIFIED IMAGE → PRODUCT mapping (each image individually inspected):
   product_21_v2.jpg → Emerald green plain fabric draped on chair
 """
 from django.core.management.base import BaseCommand
+from django.db import transaction
 from apps.products.models import Category, FabricType, Product, ProductVariant, ProductImage
 
 
@@ -260,12 +261,24 @@ class Command(BaseCommand):
 
         self.stdout.write('Seeding products...')
         prods = {}
+        created_count = 0
+        skipped_count = 0
         for p in PRODUCTS:
+            # Look up by unique SKU first (canonical identifier), then by slug as fallback
+            existing = Product.objects.filter(sku=p['sku']).first()
+            if not existing:
+                existing = Product.objects.filter(slug=p['slug']).first()
+
+            if existing:
+                prods[p['pk']] = existing
+                skipped_count += 1
+                continue
+
             defaults = dict(
                 name=p['name'],
+                slug=p['slug'],
                 category=cats[p['cat']],
                 fabric_type=fabs[p['fab']],
-                sku=p['sku'],
                 short_description=p['desc'][:120],
                 description=p['desc'],
                 price=p['price'],
@@ -281,25 +294,34 @@ class Command(BaseCommand):
                 tags=p['tags'],
                 product_type='fabric_meter' if p['unit'] == 'metre' else 'variable',
             )
-            obj, created = Product.objects.get_or_create(slug=p['slug'], defaults=defaults)
-            if not created:
-                Product.objects.filter(slug=p['slug']).update(thumbnail=p['img'], is_active=True)
+            with transaction.atomic():
+                obj, created = Product.objects.get_or_create(sku=p['sku'], defaults=defaults)
             prods[p['pk']] = obj
             if created:
-                self.stdout.write(f'  + Product: {obj.name}')
+                created_count += 1
+                self.stdout.write(f'  + Product: {obj.name} ({obj.sku})')
+            else:
+                skipped_count += 1
+
+        self.stdout.write(f'  Products: {created_count} created, {skipped_count} existing preserved.')
 
         self.stdout.write('Seeding product images...')
         for p in PRODUCTS:
             prod = prods[p['pk']]
-            ProductImage.objects.get_or_create(
-                product=prod,
-                image_path=p['img'],
-                defaults=dict(alt_text=p['name'], sort_order=0, is_primary=True)
-            )
+            if not ProductImage.objects.filter(product=prod).exists():
+                ProductImage.objects.create(
+                    product=prod,
+                    image_path=p['img'],
+                    alt_text=p['name'],
+                    sort_order=0,
+                    is_primary=True,
+                )
 
         self.stdout.write('Seeding variants...')
         for v in VARIANTS:
             prod = prods[v['product_pk']]
+            if ProductVariant.objects.filter(sku=v['sku']).exists():
+                continue
             ProductVariant.objects.get_or_create(
                 product=prod,
                 sku=v['sku'],

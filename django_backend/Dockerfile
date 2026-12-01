@@ -35,7 +35,6 @@ RUN mkdir -p /app/media
 CMD sh -c "\
   python manage.py migrate --no-input && \
   python manage.py createcachetable && \
-  python manage.py seed_products && \
   gunicorn khadicraft.wsgi:application \
     --bind 0.0.0.0:${PORT:-8000} \
     --workers 2 \
