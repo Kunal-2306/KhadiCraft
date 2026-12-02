@@ -214,3 +214,143 @@ class RazorpayQRPaymentTests(APITestCase):
             HTTP_X_RAZORPAY_SIGNATURE='invalid_sig',
         )
         self.assertEqual(res.status_code, 400)
+
+
+@override_settings(
+    RAZORPAY_KEY_ID='rzp_test_key123',
+    RAZORPAY_KEY_SECRET='rzp_test_secret123',
+    RAZORPAY_KEY='rzp_test_key123',
+    RAZORPAY_SECRET='rzp_test_secret123',
+)
+class RazorpayCheckoutPaymentTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            email='checkout@khadicraft.test',
+            password='Password123!',
+            name='Checkout Buyer',
+        )
+        self.other_user = User.objects.create_user(
+            email='other@khadicraft.test',
+            password='Password123!',
+            name='Other Buyer',
+        )
+        self.client.force_authenticate(user=self.user)
+        self.order = Order.objects.create(
+            user=self.user,
+            order_number='KC-RZP-2001',
+            payment_method='razorpay',
+            payment_status='pending',
+            status='pending',
+            subtotal=Decimal('1500.00'),
+            shipping_cost=Decimal('0.00'),
+            tax=Decimal('270.00'),
+            total=Decimal('1770.00'),
+        )
+        self.expected_paise = 177000
+
+    def _make_signature(self, rzp_order_id: str, rzp_payment_id: str) -> str:
+        msg = f'{rzp_order_id}|{rzp_payment_id}'.encode('utf-8')
+        return hmac.new(b'rzp_test_secret123', msg, hashlib.sha256).hexdigest()
+
+    def test_create_order_uses_server_amount_and_verifies_signature(self):
+        mock_rzp_order = {'id': 'order_rzp_001', 'amount': self.expected_paise, 'currency': 'INR'}
+        with patch('apps.payments.views.razorpay.Client') as mock_client_cls:
+            mock_client = mock_client_cls.return_value
+            mock_client.order.create.return_value = mock_rzp_order
+
+            res = self.client.post(
+                '/api/payments/create-order',
+                {'order_id': self.order.id, 'amount': 1, 'currency': 'INR'},
+                format='json',
+            )
+
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['razorpay_order_id'], 'order_rzp_001')
+        self.assertEqual(res.data['razorpay_key_id'], 'rzp_test_key123')
+        self.assertEqual(res.data['amount'], self.expected_paise)
+        sent_payload = mock_client.order.create.call_args.args[0]
+        self.assertEqual(sent_payload['amount'], self.expected_paise)
+        self.assertEqual(sent_payload['currency'], 'INR')
+
+        # Status should be pending before verification
+        st_pending = self.client.get(f'/api/payments/status/{self.order.order_number}')
+        self.assertEqual(st_pending.status_code, 200)
+        self.assertEqual(st_pending.data['payment_status'], 'pending')
+
+        # Verify payment with real HMAC SHA256 signature via SDK
+        sig = self._make_signature('order_rzp_001', 'pay_rzp_001')
+        verify_res = self.client.post(
+            '/api/payments/verify',
+            {
+                'razorpay_order_id': 'order_rzp_001',
+                'razorpay_payment_id': 'pay_rzp_001',
+                'razorpay_signature': sig,
+            },
+            format='json',
+        )
+        self.assertEqual(verify_res.status_code, 200)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.payment_status, 'paid')
+        self.assertEqual(self.order.status, 'confirmed')
+        self.assertEqual(self.order.payment_id, 'pay_rzp_001')
+
+        # Duplicate verification with same payment_id is idempotent
+        dup_res = self.client.post(
+            '/api/payments/verify',
+            {
+                'razorpay_order_id': 'order_rzp_001',
+                'razorpay_payment_id': 'pay_rzp_001',
+                'razorpay_signature': sig,
+            },
+            format='json',
+        )
+        self.assertEqual(dup_res.status_code, 200)
+        self.assertTrue(dup_res.data.get('already_verified'))
+
+        # Duplicate verification with different payment_id is rejected
+        dup_conflict = self.client.post(
+            '/api/payments/verify',
+            {
+                'razorpay_order_id': 'order_rzp_001',
+                'razorpay_payment_id': 'pay_rzp_999',
+                'razorpay_signature': self._make_signature('order_rzp_001', 'pay_rzp_999'),
+            },
+            format='json',
+        )
+        self.assertEqual(dup_conflict.status_code, 409)
+
+        # Status should now be paid
+        st_paid = self.client.get(f'/api/payments/status/{self.order.id}')
+        self.assertEqual(st_paid.status_code, 200)
+        self.assertEqual(st_paid.data['payment_status'], 'paid')
+
+    def test_invalid_signature_marks_payment_failed(self):
+        mock_rzp_order = {'id': 'order_rzp_002', 'amount': self.expected_paise, 'currency': 'INR'}
+        with patch('apps.payments.views.razorpay.Client') as mock_client_cls:
+            mock_client_cls.return_value.order.create.return_value = mock_rzp_order
+            self.client.post('/api/payments/create-order', {'order_id': self.order.id}, format='json')
+
+        bad_res = self.client.post(
+            '/api/payments/verify',
+            {
+                'razorpay_order_id': 'order_rzp_002',
+                'razorpay_payment_id': 'pay_rzp_bad',
+                'razorpay_signature': 'invalid_signature',
+            },
+            format='json',
+        )
+        self.assertEqual(bad_res.status_code, 400)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.payment_status, 'failed')
+        self.assertEqual(self.order.status, 'pending')
+
+        st_failed = self.client.get(f'/api/payments/status/{self.order.order_number}')
+        self.assertEqual(st_failed.status_code, 200)
+        self.assertEqual(st_failed.data['payment_status'], 'failed')
+
+    def test_order_ownership_enforced(self):
+        self.client.force_authenticate(user=self.other_user)
+        res = self.client.post('/api/payments/create-order', {'order_id': self.order.id}, format='json')
+        self.assertEqual(res.status_code, 404)
+        st = self.client.get(f'/api/payments/status/{self.order.order_number}')
+        self.assertEqual(st.status_code, 404)

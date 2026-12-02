@@ -4,6 +4,7 @@ djangorestframework-simplejwt==5.3.1
 django-cors-headers==4.4.0
 Pillow==10.4.0
 python-dotenv==1.0.1
+setuptools<81
 razorpay==1.4.1
 anthropic==0.34.2
 reportlab==4.2.2

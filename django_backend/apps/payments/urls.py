@@ -3,6 +3,8 @@ from .views import (
     # Razorpay
     CreateRazorpayOrderView,
     VerifyPaymentView,
+    PaymentStatusView,
+    MarkPaymentFailedView,
     PaymentHistoryView,
     # Razorpay Dynamic QR
     CreateRazorpayQRView,
@@ -22,9 +24,11 @@ from .views import (
 
 urlpatterns = [
     # Razorpay
-    path('payments/create-order',      CreateRazorpayOrderView.as_view(), name='payment-create'),
-    path('payments/verify',            VerifyPaymentView.as_view(),       name='payment-verify'),
-    path('payments/history',           PaymentHistoryView.as_view(),      name='payment-history'),
+    path('payments/create-order',             CreateRazorpayOrderView.as_view(), name='payment-create'),
+    path('payments/verify',                   VerifyPaymentView.as_view(),       name='payment-verify'),
+    path('payments/failed',                   MarkPaymentFailedView.as_view(),   name='payment-failed'),
+    path('payments/status/<str:order_ref>',   PaymentStatusView.as_view(),       name='payment-status'),
+    path('payments/history',                  PaymentHistoryView.as_view(),      name='payment-history'),
 
     # Razorpay Dynamic QR Code
     path('payments/razorpay-qr/create',          CreateRazorpayQRView.as_view(),  name='razorpay-qr-create'),

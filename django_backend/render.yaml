@@ -34,8 +34,8 @@ services:
       # EMAIL_HOST_USER        = your Gmail (fallback if no Brevo key)
       # EMAIL_HOST_PASSWORD    = your Gmail App Password
       # DEFAULT_FROM_EMAIL     = KhadiCraft <your@gmail.com>
-      # RAZORPAY_KEY           = rzp_live_xxxx
-      # RAZORPAY_SECRET        = your-razorpay-secret
+      # RAZORPAY_KEY_ID        = rzp_live_xxxx
+      # RAZORPAY_KEY_SECRET    = your-razorpay-key-secret
       # ANTHROPIC_API_KEY      = sk-ant-xxxx
       # ── S3 / Media storage (set in Render dashboard → Environment) ──────────
       # Without these, uploaded files (product images, avatars) are lost on redeploy.

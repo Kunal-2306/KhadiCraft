@@ -1,7 +1,22 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { orderAPI } from '../services/api';
+import { orderAPI, paymentAPI } from '../services/api';
+import { useCartStore } from '../context/cartStore';
+import { useAuthStore } from '../context/authStore';
 import { getImageUrl } from '../utils/imageUrl';
+import toast from 'react-hot-toast';
+
+function loadRazorpayScript() {
+  return new Promise((resolve) => {
+    if (document.getElementById('razorpay-script')) { resolve(true); return; }
+    const s = document.createElement('script');
+    s.id = 'razorpay-script';
+    s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    s.onload = () => resolve(true);
+    s.onerror = () => resolve(false);
+    document.body.appendChild(s);
+  });
+}
 
 const card = {
   background: '#fff',
@@ -55,24 +70,114 @@ function PaymentStatusBadge({ status }) {
 
 export default function OrderSuccess() {
   const { number } = useParams();
+  const clearCart = useCartStore(s => s.clearCart);
+  const user = useAuthStore(s => s.user);
   const [order, setOrder] = useState(null);
+  const [paymentInfo, setPaymentInfo] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState(null);
 
-  useEffect(() => {
+  const fetchOrderAndStatus = useCallback(() => {
     if (!number) return;
     setLoading(true);
-    orderAPI.show(number)
-      .then((res) => {
-        // Interceptor wraps { order: {...} } as res.data.data = { data: <order> }
-        const order = res.data.data?.data ?? res.data.data;
-        setOrder(order);
+    Promise.all([
+      orderAPI.show(number),
+      paymentAPI.getStatus(number).catch(() => null),
+    ])
+      .then(([res, statusRes]) => {
+        const ord = res.data.data?.data ?? res.data.data;
+        setOrder(ord);
+        if (statusRes) {
+          const st = statusRes.data.data?.data ?? statusRes.data.data ?? statusRes.data;
+          setPaymentInfo(st);
+        }
       })
       .catch(() => {
         setError('Could not load order details. Please check your orders page.');
       })
       .finally(() => setLoading(false));
   }, [number]);
+
+  useEffect(() => {
+    fetchOrderAndStatus();
+  }, [fetchOrderAndStatus]);
+
+  const handleRetryPayment = async () => {
+    if (!order || retrying) return;
+    setRetrying(true);
+    const loaded = await loadRazorpayScript();
+    if (!loaded) {
+      toast.error('Razorpay Checkout failed to load. Please try again.');
+      setRetrying(false);
+      return;
+    }
+
+    let rzpOrder;
+    try {
+      const rzpRes = await paymentAPI.createOrder({ order_id: order.id, currency: 'INR' });
+      rzpOrder = rzpRes.data.data?.data ?? rzpRes.data.data ?? rzpRes.data;
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Unable to initiate payment.');
+      setRetrying(false);
+      return;
+    }
+
+    const rzpKey = rzpOrder?.razorpay_key_id || rzpOrder?.razorpay_key || import.meta.env.VITE_RAZORPAY_KEY_ID || '';
+    if (!rzpKey || !rzpOrder?.razorpay_order_id) {
+      toast.error('Payment gateway is not configured.');
+      setRetrying(false);
+      return;
+    }
+
+    const addr = order.shipping_address ?? {};
+    const options = {
+      key:         rzpKey,
+      amount:      rzpOrder.amount,
+      currency:    rzpOrder.currency || 'INR',
+      name:        'KhadiCraft by Goldy',
+      description: `Order ${order.order_number}`,
+      order_id:    rzpOrder.razorpay_order_id,
+      prefill:     { name: addr.full_name || user?.name || '', email: user?.email || '', contact: addr.phone || '' },
+      theme:       { color: '#1B4332' },
+      handler: async (response) => {
+        try {
+          await paymentAPI.verify({
+            razorpay_payment_id: response.razorpay_payment_id,
+            razorpay_order_id:   response.razorpay_order_id,
+            razorpay_signature:  response.razorpay_signature,
+          });
+          clearCart();
+          toast.success('Payment verified! Order confirmed. 🎉');
+          fetchOrderAndStatus();
+        } catch (err) {
+          toast.error(err.response?.data?.message || 'Payment verification failed.');
+          fetchOrderAndStatus();
+        } finally {
+          setRetrying(false);
+        }
+      },
+      modal: {
+        ondismiss: () => {
+          toast('Payment cancelled.', { icon: 'ℹ️' });
+          setRetrying(false);
+        },
+      },
+    };
+    const rzp = new window.Razorpay(options);
+    rzp.on('payment.failed', async (resp) => {
+      const reason = resp?.error?.description || 'Payment failed';
+      await paymentAPI.markFailed({
+        razorpay_order_id:   rzpOrder.razorpay_order_id,
+        razorpay_payment_id: resp?.error?.metadata?.payment_id || '',
+        reason,
+      }).catch(() => {});
+      toast.error(`Payment failed: ${reason}`);
+      setRetrying(false);
+      fetchOrderAndStatus();
+    });
+    rzp.open();
+  };
 
   if (loading) {
     return (
@@ -105,6 +210,11 @@ export default function OrderSuccess() {
 
   const addr = order?.shipping_address ?? {};
   const items = order?.items ?? [];
+  const effectivePaymentStatus = paymentInfo?.payment_status ?? order?.payment_status ?? 'pending';
+  const isOnlinePendingOrFailed =
+    order?.payment_method &&
+    order.payment_method !== 'cod' &&
+    effectivePaymentStatus !== 'paid';
 
   return (
     <div style={{ minHeight: '80vh', padding: '40px 20px' }}>
@@ -114,16 +224,48 @@ export default function OrderSuccess() {
         <div style={{ textAlign: 'center', marginBottom: '32px' }}>
           <div style={{
             width: '80px', height: '80px', borderRadius: '50%',
-            background: '#f0fdf4', border: '2px solid #bbf7d0',
+            background: effectivePaymentStatus === 'failed' ? '#fef2f2' : isOnlinePendingOrFailed ? '#fefce8' : '#f0fdf4',
+            border: `2px solid ${effectivePaymentStatus === 'failed' ? '#fecaca' : isOnlinePendingOrFailed ? '#fde68a' : '#bbf7d0'}`,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             fontSize: '2.5rem', margin: '0 auto 20px',
-          }}>✅</div>
+          }}>
+            {effectivePaymentStatus === 'failed' ? '❌' : isOnlinePendingOrFailed ? '⏳' : '✅'}
+          </div>
           <h1 style={{ fontFamily: 'Georgia,serif', fontSize: '2rem', fontWeight: 400, margin: '0 0 8px' }}>
-            Order Confirmed!
+            {effectivePaymentStatus === 'failed'
+              ? 'Payment Failed'
+              : isOnlinePendingOrFailed
+                ? 'Payment Pending'
+                : 'Order Confirmed!'}
           </h1>
           <p style={{ color: '#6b7280', fontSize: '0.9rem', margin: '0 0 16px' }}>
-            Thank you! Your order has been placed successfully.
+            {effectivePaymentStatus === 'failed'
+              ? 'Your payment could not be completed. You can retry payment below.'
+              : isOnlinePendingOrFailed
+                ? 'Your order is saved. Complete your payment to confirm your order.'
+                : 'Thank you! Your order has been placed successfully.'}
           </p>
+
+          {isOnlinePendingOrFailed && order?.status !== 'cancelled' && (
+            <div style={{ marginBottom: '16px' }}>
+              <button
+                onClick={handleRetryPayment}
+                disabled={retrying}
+                style={{
+                  padding: '12px 28px',
+                  background: retrying ? '#4a7c63' : '#1B4332',
+                  color: '#fff',
+                  border: 'none',
+                  borderRadius: '6px',
+                  fontSize: '0.9rem',
+                  fontWeight: 600,
+                  cursor: retrying ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {retrying ? '⏳ Opening Razorpay...' : `💳 Pay Now · ${formatCurrency(order?.total)}`}
+              </button>
+            </div>
+          )}
 
           {/* Order number box */}
           <div style={{ display: 'inline-block', background: '#f9fafb', border: '1px solid #f0ece4', borderRadius: '8px', padding: '12px 24px', marginBottom: '8px' }}>
@@ -229,7 +371,7 @@ export default function OrderSuccess() {
               </div>
               <div>
                 <span style={{ color: '#9ca3af', fontSize: '0.75rem', display: 'block', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '4px' }}>Status</span>
-                <PaymentStatusBadge status={order?.payment_status} />
+                <PaymentStatusBadge status={effectivePaymentStatus} />
               </div>
             </div>
           </div>

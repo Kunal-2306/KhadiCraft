@@ -7,7 +7,7 @@ import { getImageUrl } from '../utils/imageUrl';
 import RazorpayQRPaymentModal from '../components/ui/RazorpayQRPaymentModal';
 import toast from 'react-hot-toast';
 
-const RAZORPAY_KEY = import.meta.env.VITE_RAZORPAY_KEY_ID || import.meta.env.VITE_RAZORPAY_KEY || 'rzp_test_RuNrgdCHsyUsJ8';
+const RAZORPAY_KEY = import.meta.env.VITE_RAZORPAY_KEY_ID || import.meta.env.VITE_RAZORPAY_KEY || '';
 const QR_SESSION_STORAGE_KEY = 'kc_active_rzp_qr';
 const ADDR_EMPTY = { full_name:'', phone:'', address_line1:'', address_line2:'', city:'', state:'', pincode:'', is_default:false };
 const inp = { width:'100%', padding:'9px 12px', border:'1.5px solid #e5e7eb', borderRadius:'8px', fontSize:'0.85rem', outline:'none', fontFamily:'inherit', boxSizing:'border-box' };
@@ -121,7 +121,9 @@ export default function Checkout() {
   const handlePlaceOrder = async () => {
     if (!selAddr) { toast.error('Select a delivery address'); return; }
     if (!items.length) { toast.error('Your cart is empty'); return; }
-    if (payment === 'razorpay_qr') {
+    if (payment === 'razorpay') {
+      await handleRazorpayFlow();
+    } else if (payment === 'razorpay_qr') {
       await handleRazorpayQRFlow();
     } else if (payment === 'youpi') {
       await handleYoupiFlow();
@@ -191,13 +193,17 @@ export default function Checkout() {
   const handleRazorpayFlow = async () => {
     setPlacing(true);
     const loaded = await loadRazorpayScript();
-    if (!loaded) { toast.error('Razorpay failed to load.'); setPlacing(false); return; }
+    if (!loaded) {
+      toast.error('Razorpay Checkout failed to load. Please check your connection and try again.');
+      setPlacing(false);
+      return;
+    }
 
     let order;
     try {
       const res = await orderAPI.place({
         items: items.map(i => ({ product_id: i.product.id, variant_id: i.variant?.id || null, quantity: i.quantity })),
-        payment_method: payment,
+        payment_method: 'razorpay',
         shipping_address_id: selAddr,
       });
       order = res.data.data?.data ?? res.data.data;
@@ -205,29 +211,37 @@ export default function Checkout() {
       const errors = err.response?.data?.errors;
       if (errors) Object.values(errors).forEach(e => toast.error(Array.isArray(e) ? e[0] : e));
       else toast.error(err.response?.data?.message || 'Failed to create order');
-      setPlacing(false); return;
+      setPlacing(false);
+      return;
     }
 
     let rzpOrder;
     try {
-      const rzpRes = await paymentAPI.createOrder({ order_id: order.id, amount: order.total });
-      rzpOrder = rzpRes.data.data;
-    } catch {
-      toast.error('Payment gateway error. Please try again.');
-      setPlacing(false); return;
+      const rzpRes = await paymentAPI.createOrder({ order_id: order.id, currency: 'INR' });
+      rzpOrder = rzpRes.data.data?.data ?? rzpRes.data.data ?? rzpRes.data;
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Payment gateway error. Please try again.');
+      setPlacing(false);
+      return;
+    }
+
+    const rzpKey = rzpOrder?.razorpay_key_id || rzpOrder?.razorpay_key || RAZORPAY_KEY;
+    if (!rzpKey || !rzpOrder?.razorpay_order_id) {
+      toast.error('Payment gateway is not properly configured.');
+      setPlacing(false);
+      return;
     }
 
     const addr = addresses.find(a => a.id === selAddr);
     const options = {
-      key:         RAZORPAY_KEY,
+      key:         rzpKey,
       amount:      rzpOrder.amount,
       currency:    rzpOrder.currency || 'INR',
       name:        'KhadiCraft by Goldy',
       description: `Order ${order.order_number}`,
       order_id:    rzpOrder.razorpay_order_id,
-      prefill:     { name: addr?.full_name || '', contact: addr?.phone || '' },
+      prefill:     { name: addr?.full_name || user?.name || '', email: user?.email || '', contact: addr?.phone || '' },
       theme:       { color: '#1B4332' },
-      method: payment === 'upi' ? { upi: true, card: false, netbanking: false, wallet: false } : undefined,
       handler: async (response) => {
         try {
           await paymentAPI.verify({
@@ -239,19 +253,36 @@ export default function Checkout() {
           clearCart();
           toast.success('Payment successful! 🎉');
           navigate(`/order-success/${order.order_number}`);
-        } catch { toast.error('Payment verification failed. Contact support.'); }
-        setPlacing(false);
+        } catch (err) {
+          toast.error(err.response?.data?.message || 'Payment verification failed. Contact support.');
+          navigate(`/order-success/${order.order_number}`);
+        } finally {
+          setPlacing(false);
+        }
       },
       modal: {
         ondismiss: () => {
-          toast('Payment cancelled. Your order is saved — pay later from My Orders.', { icon: 'ℹ️' });
+          toast('Payment cancelled. Your order is saved — you can pay anytime from the order page.', { icon: 'ℹ️' });
           setPlacing(false);
           navigate(`/order-success/${order.order_number}`);
         }
       }
     };
     const rzp = new window.Razorpay(options);
-    rzp.on('payment.failed', () => { toast.error('Payment failed.'); setPlacing(false); });
+    rzp.on('payment.failed', async (resp) => {
+      const reason = resp?.error?.description || resp?.error?.reason || 'Payment failed';
+      try {
+        await paymentAPI.markFailed({
+          razorpay_order_id:   rzpOrder.razorpay_order_id,
+          razorpay_payment_id: resp?.error?.metadata?.payment_id || '',
+          reason,
+        });
+      } catch {
+        // Ignore logging failure on client
+      }
+      toast.error(`Payment failed: ${reason}`);
+      setPlacing(false);
+    });
     rzp.open();
   };
 
@@ -460,6 +491,29 @@ export default function Checkout() {
 
               <div style={{ display:'grid', gap:'12px', marginBottom:'24px' }}>
                 <label
+                  onClick={() => setPayment('razorpay')}
+                  style={{
+                    display:'flex', gap:'14px', padding:'18px',
+                    border:`2px solid ${payment==='razorpay' ? '#1B4332' : '#e5e7eb'}`,
+                    borderRadius:'8px',
+                    background: payment==='razorpay' ? '#f0fdf4' : '#fff',
+                    alignItems:'center', cursor:'pointer', transition:'all .2s',
+                  }}
+                >
+                  <input type="radio" name="payment_method" checked={payment==='razorpay'} onChange={() => setPayment('razorpay')} style={{ accentColor:'#1B4332' }} />
+                  <span style={{ fontSize:'1.5rem' }}>💳</span>
+                  <div>
+                    <div style={{ fontWeight:600, fontSize:'0.9rem', color:'#1B4332' }}>Razorpay Online Payment</div>
+                    <div style={{ fontSize:'0.78rem', color:'#6b7280', marginTop:'2px' }}>
+                      Pay securely via Cards, UPI, NetBanking, or Wallets
+                    </div>
+                  </div>
+                  {payment==='razorpay' && (
+                    <span style={{ marginLeft:'auto', fontSize:'0.72rem', background:'#dcfce7', color:'#166534', padding:'3px 10px', borderRadius:'20px', fontWeight:700 }}>SELECTED</span>
+                  )}
+                </label>
+
+                <label
                   onClick={() => setPayment('razorpay_qr')}
                   style={{
                     display:'flex', gap:'14px', padding:'18px',
@@ -523,7 +577,7 @@ export default function Checkout() {
                 <div style={{ fontSize:'0.88rem', fontWeight:600 }}>{selAddress?.full_name} · {selAddress?.phone}</div>
                 <div style={{ fontSize:'0.8rem', color:'#6b7280' }}>{selAddress?.address_line1}, {selAddress?.city}, {selAddress?.state} — {selAddress?.pincode}</div>
                 <div style={{ fontSize:'0.8rem', color:'#374151', marginTop:'4px' }}>
-                  Payment: <strong>{payment === 'razorpay_qr' ? 'Razorpay QR Payment (UPI)' : 'Cash on Delivery'}</strong>
+                  Payment: <strong>{payment === 'razorpay' ? 'Razorpay Online Payment' : payment === 'razorpay_qr' ? 'Razorpay QR Payment (UPI)' : 'Cash on Delivery'}</strong>
                 </div>
               </div>
 
@@ -549,7 +603,7 @@ export default function Checkout() {
                 <button onClick={() => setStep(2)} style={{ padding:'12px 20px', border:'1px solid #e5e7eb', background:'#fff', borderRadius:'6px', cursor:'pointer', fontSize:'0.85rem' }}>← Back</button>
                 <button onClick={handlePlaceOrder} disabled={placing}
                   style={{ flex:1, padding:'13px', background:placing?'#4a7c63':'#1B4332', color:'#fff', border:'none', borderRadius:'6px', fontSize:'0.9rem', cursor:placing?'not-allowed':'pointer', fontWeight:600, transition:'all .2s' }}>
-                  {placing ? '⏳ Processing...' : payment === 'razorpay_qr' ? `📱 Scan & Pay via UPI QR · ₹${grandTotal.toLocaleString()}` : `✅ Place Order · ₹${grandTotal.toLocaleString()}`}
+                  {placing ? '⏳ Processing...' : payment === 'razorpay' ? `💳 Pay Now · ₹${grandTotal.toLocaleString()}` : payment === 'razorpay_qr' ? `📱 Scan & Pay via UPI QR · ₹${grandTotal.toLocaleString()}` : `✅ Place Order · ₹${grandTotal.toLocaleString()}`}
                 </button>
               </div>
             </div>

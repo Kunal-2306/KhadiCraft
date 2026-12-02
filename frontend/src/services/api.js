@@ -163,12 +163,14 @@ export const reviewAPI = {
 
 // ── PAYMENTS ────────────────────────────────────────────────
 export const paymentAPI = {
-  createOrder:   (d)    => api.post('/payments/create-order', d),
-  verify:        (d)    => api.post('/payments/verify', d),
-  history:       ()     => api.get('/payments/history'),
-  createQr:      (d)    => api.post('/payments/razorpay-qr/create', d),
-  checkQrStatus: (qrId) => api.get(`/payments/razorpay-qr/status/${qrId}`),
-  cancelQr:      (d)    => api.post('/payments/razorpay-qr/cancel', d),
+  createOrder:   (d)        => api.post('/payments/create-order', d),
+  verify:        (d)        => api.post('/payments/verify', d),
+  markFailed:    (d)        => api.post('/payments/failed', d),
+  getStatus:     (orderRef) => api.get(`/payments/status/${orderRef}`),
+  history:       ()         => api.get('/payments/history'),
+  createQr:      (d)        => api.post('/payments/razorpay-qr/create', d),
+  checkQrStatus: (qrId)     => api.get(`/payments/razorpay-qr/status/${qrId}`),
+  cancelQr:      (d)        => api.post('/payments/razorpay-qr/cancel', d),
 };
 
 // ── YOUPI-PG ────────────────────────────────────────────────
